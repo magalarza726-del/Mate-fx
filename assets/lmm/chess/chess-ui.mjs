@@ -1,3 +1,4 @@
+import {RULE_NAMES,featureName,featureDescription,featuresFor,predictSweep,compare} from './mental-sweep.mjs';
 import {sameEngine,corpusIdentity,validateOfficialManifest,validateGameMetadata,validateScore} from './corpus-integrity.mjs';
 import {MASTER_GAMES} from './omega/data/masterGames.js';
 import {buildTimelineFromPgn,Chess,inspect,MATRIX_RULES,PROPERTIES,VARIABLES,MULTIVARIATE_PARAMETERS,normalizeConfig,modelSeries,MODEL_VERSION} from './research-core.mjs';
@@ -120,7 +121,7 @@ function plotResult(result,key='prediction'){
  if(!list.length)return;const latex='('+ '['+list.map(p=>p[0]).join(',')+'],['+list.map(p=>Number(p[1].toPrecision(10))).join(',')+'])';
  calc.setExpression({id:'__lmm_chess_model_0',latex,secret:true,color:'#b44a3a',points:true,lines:false});
 }
-async function openResearch(){
+async function openAdvancedResearch(){
  if(!active())return;const dlg=dialog('lmm-chess-research','Investigación · Ajedrez'),body=section(dlg);if(worker||fetchingResearch){if(!dlg.open)dlg.showModal();return}if(!dlg.open)dlg.showModal();body.replaceChildren();
  const m=await loadIndex();if(!active())return;body.append(node('p',summary(m),'chess-note'));
  if(!last){try{const saved=await stored('model:'+project()+':'+origin);if(saved&&sameEngine(saved.engine,m.engine)&&saved.corpusIdentity===corpusIdentity(m))last=saved}catch{}}
@@ -160,6 +161,64 @@ function renderResult(result,out){
  if(result.model.mode==='transform'){const p=select(PROPERTIES,result.model.property);a.append(label('Otra propiedad de la misma F(A)',p),button('Graficar propiedad',()=>plotResult(result,p.value)),button('Exportar propiedades',()=>download('lmm-transform-properties.json',modelSeries(result.model,game).transformed)))}
  out.append(a);
 }
+
+const groupLabel=g=>g.kind==='variables'?'E-COM · variables ajedrecísticas':(RULE_NAMES[g.rule]||g.rule)+' · '+(g.orientation==='difference'?'Blancas − negras':'Matriz firmada');
+const fmt=v=>Number.isFinite(v)?v.toFixed(4):'—';
+const csvCell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+function sweepCSV(r){const rows=[['Matriz / grupo','Perspectiva','Número de variables','Identificadores','Nombres de variables','Ecuación','Estado','RMSE entrenamiento','RMSE validación','Cobertura validación','Coste mental','MAE prueba (finalistas)','RMSE prueba (finalistas)','Cobertura prueba (finalistas)']];for(const g of r.groups)for(const o of g.orders)for(const e of o.entries)rows.push([groupLabel(g),g.orientation,o.k,e.keys.join(' + '),e.names.join(' + '),e.formula,e.status,e.trainRMSE,e.validationRMSE,e.validationCoverage,e.mentalCost,e.metrics?.test?.mae,e.metrics?.test?.rmse,e.metrics?.test?.featureCoverage]);return '\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n')}
+function sweepPlot(g,e){
+ if(!game||!active())return;clearModels();const c=window.__nPrimosCalculator;if(!c)return;
+ const points=[];for(const p of game.positions){try{const v=predictSweep(e,featuresFor(p.fen,{...g,keys:e.keys}));if(Number.isFinite(v))points.push([p.ply,v])}catch{}}
+ if(points.length)c.setExpression({id:'__lmm_chess_model_0',latex:'(['+points.map(p=>p[0]).join(',')+'],['+points.map(p=>Number(p[1].toPrecision(10))).join(',')+'])',secret:true,color:'#b44a3a',points:true,lines:false});
+}
+function renderSweep(r,out){
+ out.replaceChildren(node('h3','Resultados del barrido universal'),node('p',r.totalGames+' partidas · '+r.totalPositions+' posiciones originales · '+r.tested+' combinaciones revisadas · '+r.valid+' válidas. Se utiliza el mismo modelo para todas las partidas.'));
+ const counts=r.counts;out.append(table(['Partición','Partidas','Posiciones utilizables','RMSE referencia 0'],['train','validation','test'].map(k=>[k,counts[k].games,counts[k].positions,fmt(r.baseline[k].rmse)])));
+ const overall=[];for(const kind of ['matrix','variables'])for(let k=1;k<=r.config.maxVariables;k++){const a=r.groups.filter(g=>g.kind===kind).flatMap(g=>(g.orders.find(o=>o.k===k)?.leaders||[]).map(e=>({g,e}))).sort((a,b)=>compare(a.e,b.e));if(a.length)overall.push([kind==='matrix'?'Matrices':'E-COM',k,groupLabel(a[0].g),a[0].e.names.join(' + '),a[0].e.formula,fmt(a[0].e.validationRMSE),a[0].e.mentalCost])}
+ out.append(node('h3','Mejor función por cantidad de variables (según validación)'),table(['Familia','N','Construcción','Variables','Ecuación','RMSE val.','Coste'],overall));
+ const controls=node('div',undefined,'chess-controls'),sel=select(r.groups.map(g=>[g.id,groupLabel(g)]),r.groups[0]?.id),order=select(Array.from({length:r.config.maxVariables},(_,i)=>[String(i+1),String(i+1)+' variable(s)']),'1');controls.append(label('Construcción',sel),label('Cantidad de variables',order));out.append(controls);const detail=node('div',undefined,'chess-scroll');out.append(detail);
+ function show(){detail.replaceChildren();const g=r.groups.find(g=>g.id===sel.value),o=g?.orders.find(o=>o.k===+order.value);if(!o)return;
+ detail.append(node('p',o.entries.length+' combinaciones examinadas. '+o.entries.filter(e=>e.status==='ok').length+' válidas. Los finalistas se eligieron por validación, no por prueba.'));
+ for(const [i,e] of o.leaders.entries()){const box=node('section',undefined,'chess-note');box.append(node('h3',(i===0?'Mejor precisión':e.mentalRecommended?'Alternativa mental':'Finalista '+(i+1))),node('pre',e.formula),node('p',e.names.join(' + ')),node('p','Coste mental orientativo: '+e.mentalCost+' · RMSE validación: '+fmt(e.validationRMSE)+' · MAE prueba: '+fmt(e.metrics?.test?.mae)+' · RMSE prueba: '+fmt(e.metrics?.test?.rmse)+' · cobertura prueba: '+fmt((e.metrics?.test?.featureCoverage??0)*100)+'%'));
+ box.append(table(['Variable','Definición'],e.keys.map(k=>[k+' · '+featureName(k),featureDescription(k)])));
+ if(g.orientation==='difference')box.append(node('p','Δp(A) = p(A blancas) − p(A negras).'));
+ box.append(button('Graficar en la partida seleccionada',()=>{sweepPlot(g,e);$('lmm-chess-research')?.close()}));detail.append(box)}
+ if(!o.leaders.length)detail.append(node('p','No se encontraron modelos con coeficientes no nulos, cobertura suficiente y variables independientes.'));
+ const ranking=o.entries.filter(e=>e.status==='ok').slice().sort(compare);detail.append(node('h3','Ranking de combinaciones (primeras 30)'),table(['Variables','Ecuación','RMSE val.','Coste mental'],ranking.slice(0,30).map(e=>[e.names.join(' + '),e.formula,fmt(e.validationRMSE),e.mentalCost])));
+ }sel.onchange=order.onchange=show;show();
+ const actions=node('div',undefined,'chess-controls');actions.append(button('Descargar ranking completo CSV',()=>download('LMM-barrido-mental.csv',sweepCSV(r))),button('Descargar resultados JSON',()=>download('LMM-barrido-mental.json',r)),button('Descargar informe PDF',async()=>{try{const {exportMentalPdf}=await import('./chess-report.mjs');await exportMentalPdf(r)}catch(e){alert(e.message)}}));out.append(actions);
+ out.append(node('p','La opción mental es la de menor coste heurístico entre las combinaciones que quedan a un 5% del mejor RMSE de validación en su grupo y cantidad de variables. No es una medición de tiempo humano. El ranking completo no usa prueba para seleccionar modelos.'));
+}
+async function openResearch(){
+ if(!active())return;
+ const dlg=dialog('lmm-chess-research','Investigación · Ajedrez'),body=section(dlg);
+ if(worker||fetchingResearch){if(!dlg.open)dlg.showModal();return}
+ if(!dlg.open)dlg.showModal();body.replaceChildren(node('p','Cargando biblioteca…'));
+ try{const m=await loadIndex();if(!active())return;body.replaceChildren(node('p',summary(m),'chess-note'),node('h3','Encontrar una función universal para cálculo mental'),node('p','LMM examina todas las combinaciones de propiedades o parámetros, en orden de 1, 2, 3… variables. Ajusta los mismos coeficientes sobre todas las partidas de entrenamiento y compara en validación.'));
+ const scope=select([['both','Matrices y E-COM'],['matrix','Solo matrices'],['variables','Solo E-COM']],'both'),max=select([['1','Una variable'],['2','Hasta dos'],['3','Hasta tres (recomendado)'],['4','Hasta cuatro (más costoso)']],'3');
+ const opts=node('div',undefined,'chess-controls');opts.append(label('Qué investigar',scope),label('Número máximo de variables',max));body.append(opts);
+ const advanced=node('details');advanced.append(node('summary','Opciones avanzadas'));const perspective=select([['both','Ambas perspectivas'],['signed','Matriz firmada'],['difference','Diferencia de propiedades por bando']],'both');advanced.append(label('Perspectiva matricial',perspective),button('Abrir investigación manual anterior',()=>openAdvancedResearch()),button('Investigación clásica de una partida',()=>{dlg.close();window.__lmmTools?.openResearch?.()}));body.append(advanced);
+ body.append(node('p','Método: combinación lineal con o sin constante, coeficientes redondeados para cálculo mental. Ranking por RMSE en validación. Se evalúan todas las posiciones numéricas utilizables, sin submuestreo; los mates y FEN compartidos entre conjuntos se excluyen.'));
+ const actions=node('div',undefined,'chess-controls'),progress=node('progress'),status=node('p','Listo'),out=node('section');progress.max=1;progress.value=0;body.append(actions,progress,status,out);
+ let token=0;const pauseBtn=button('Pausar',()=>{if(worker){const p=pauseBtn.textContent==='Pausar';worker.postMessage({type:p?'pause':'resume'});pauseBtn.textContent=p?'Reanudar':'Pausar'}});
+ const stopBtn=button('Detener',()=>{runGeneration++;fetchingResearch=false;worker?.terminate();worker=null;status.textContent='Detenido. Los resultados de esta ejecución incompleta no se guardan.';run.disabled=!evaluated();pauseBtn.disabled=stopBtn.disabled=true});
+ const run=button('Iniciar barrido automático',async()=>{const pid=project();token=++runGeneration;const myToken=token,config={scope:scope.value,maxVariables:+max.value,perspective:perspective.value};
+ run.disabled=true;stopBtn.disabled=false;pauseBtn.disabled=true;fetchingResearch=true;out.replaceChildren();progress.value=0;
+ try{const games=[];for(let i=0;i<m.games.length;i+=8){const batch=await Promise.all(m.games.slice(i,i+8).map(g=>loadGame(g.id)));if(myToken!==runGeneration||!active()||pid!==project())return;games.push(...batch);status.textContent='Cargando y comprobando partidas '+games.length+'/'+m.games.length}
+ fetchingResearch=false;worker=new Worker(new URL('./mental-sweep-worker.mjs',import.meta.url),{type:'module'});pauseBtn.disabled=false;pauseBtn.textContent='Pausar';
+ const finish=()=>{worker?.terminate();worker=null;run.disabled=!evaluated();pauseBtn.disabled=stopBtn.disabled=true};
+ worker.onmessage=({data:d})=>{if(myToken!==runGeneration||!active()||pid!==project())return;
+ if(d.type==='phase'||d.type==='group'){progress.max=d.total||1;progress.value=d.done||0;status.textContent=d.message||'Completado: '+groupLabel(d.group);if(d.type==='group'){const g=d.group;out.append(node('h3',groupLabel(g)),table(['N','Combinaciones','Mejores variables','RMSE validación'],g.orders.map(o=>[o.k,o.count,o.leaders[0]?.names.join(' + '),fmt(o.leaders[0]?.validationRMSE)])))}return}
+ if(d.type==='result'){const result={...d.result,engine:m.engine,source:m.source,origin,corpusIdentity:corpusIdentity(m)};status.textContent='Barrido terminado · '+result.tested+' combinaciones';progress.value=progress.max;renderSweep(result,out);storeValue('sweep:'+pid+':'+origin,result).catch(console.warn)}else status.textContent=d.message||'Detenido';finish()};
+ worker.onerror=e=>{if(myToken!==runGeneration)return;status.textContent=e.message||'Error del proceso';finish()};
+ worker.postMessage({type:'run',games,config});
+ }catch(e){if(myToken!==runGeneration)return;fetchingResearch=false;status.textContent=e.message;run.disabled=false;pauseBtn.disabled=stopBtn.disabled=true}});
+ run.disabled=!evaluated();pauseBtn.disabled=stopBtn.disabled=true;actions.append(run,pauseBtn,stopBtn);
+ if(!evaluated())status.textContent='No hay evaluaciones disponibles.';
+ try{const saved=await stored('sweep:'+project()+':'+origin);if(saved&&saved.corpusIdentity===corpusIdentity(m)&&sameEngine(saved.engine,m.engine)&&!fetchingResearch&&!worker)renderSweep(saved,out)}catch(e){console.warn(e)}
+ }catch(e){body.replaceChildren(node('p',e.message))}
+}
+
 window.__lmmChess={openData,openResearch};
 window.addEventListener('gmr:project-switched',()=>{epoch++;runGeneration++;fetchingResearch=false;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
 if(active())startProject().catch(console.error);

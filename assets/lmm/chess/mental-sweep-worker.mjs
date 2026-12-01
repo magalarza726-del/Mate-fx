@@ -26,6 +26,7 @@ self.onmessage=async({data:d})=>{
     entries.push(entry);result.tested++;if(result.tested%128===0){self.postMessage({type:'phase',message:g.id+' · '+k+' variables · '+result.tested+'/'+total+' combinaciones',done:result.tested,total});await checkpoint()}
    }
    const valid=entries.filter(e=>e.status==='ok').sort(compare),leaders=valid.slice(0,3);
+   const mental=valid.filter(e=>e.validationRMSE<=valid[0].validationRMSE*1.05+1e-12).sort((a,b)=>a.mentalCost-b.mentalCost||compare(a,b))[0];if(mental&&!leaders.includes(mental))leaders.push(mental);if(mental)mental.mentalRecommended=true;
    // Hold-out never ranks candidates. Only preselected leaders receive test metrics.
    for(const e of leaders){const model={...g,...e};e.metrics=Object.fromEntries(Object.entries(data).map(([s,r])=>[s,evaluateSweep(model,r,g.keys)]))}
    group.orders.push({k,entries,leaders});

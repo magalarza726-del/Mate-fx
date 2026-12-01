@@ -22,3 +22,24 @@ export async function exportChessPdf(r){
  title('6. Reproducibilidad');for(const k of ['train','validation','test'])txt(k+': '+r.groups[k].join(', '),8);txt('Advertencia: el ajuste de una evaluación estática no equivale a fuerza de juego. Repetir sobre corpus externo antes de conclusiones.');
  for(let i=1;i<=p.getNumberOfPages();i++){p.setPage(i);p.setFontSize(8);p.setTextColor(110);p.text('LMM | '+i+' / '+p.getNumberOfPages(),195,290,{align:'right'})}p.save('LMM-investigacion-ajedrez.pdf')
 }
+
+export async function exportMentalPdf(r){
+ const {RULE_NAMES,featureName,featureDescription,compare}=await import('./mental-sweep.mjs');
+ const PDF=await ctor(),p=new PDF({unit:'mm',format:'a4'});let y=23;
+ const header=()=>{p.setFillColor(22,44,64);p.rect(0,0,210,14,'F');p.setTextColor(255);p.setFontSize(9);p.text('LMM / BARRIDO UNIVERSAL DE AJEDREZ',14,9);p.setTextColor(30,45,60)};
+ header();const space=h=>{if(y+h>278){p.addPage();header();y=23}};
+ function txt(s,size=10,bold=false){p.setFont('helvetica',bold?'bold':'normal');p.setFontSize(size);for(const l of p.splitTextToSize(ascii(s).replaceAll('×','*'),182)){space(5);p.text(l,14,y);y+=5}y+=2}
+ const fmt=v=>Number.isFinite(v)?v.toFixed(4):'N/A';
+ txt('Búsqueda de funciones para cálculo mental',17,true);txt(r.totalGames+' partidas; '+r.totalPositions+' posiciones originales; '+r.tested+' combinaciones examinadas; '+r.valid+' válidas.');
+ txt('Motor: '+r.engine?.name+' / '+r.engine?.nodes+' nodos / perspectiva blanca. Fuente: '+r.source);
+ if(r.origin?.includes('pilot'))txt('PILOTO EXPLORATORIO, no evidencia definitiva.',11,true);
+ txt('Método: todas las combinaciones hasta '+r.config.maxVariables+' variables, modelos lineales con o sin constante; coeficientes redondeados. Ajuste en entrenamiento, ranking por RMSE de validación. Prueba solo para finalistas elegidos previamente. Mates excluidos; FEN compartidos entre conjuntos excluidos. Si una propiedad no está definida, la predicción de referencia es cero y se informa la cobertura; mínimo 90% en entrenamiento y validación. Coste mental heurístico (no medido).');
+ for(const [k,v] of Object.entries(r.counts))txt(k+': '+v.games+' partidas, '+v.positions+' posiciones; RMSE de S=0: '+fmt(r.baseline[k].rmse));
+ txt('1. Mejores modelos por familia y número de variables',13,true);
+ for(const kind of ['matrix','variables'])for(let k=1;k<=r.config.maxVariables;k++){const a=r.groups.filter(g=>g.kind===kind).flatMap(g=>(g.orders.find(o=>o.k===k)?.leaders||[]).map(e=>({g,e}))).sort((a,b)=>compare(a.e,b.e));if(!a.length)continue;const {g,e}=a[0];txt((kind==='matrix'?(RULE_NAMES[g.rule]+' / '+g.orientation):'E-COM')+' | '+k+' variables: '+e.formula,11,true);txt(e.keys.map(x=>x+' = '+featureName(x)).join('; ')+' | RMSE val.: '+fmt(e.validationRMSE)+' | coste: '+e.mentalCost)}
+ txt('2. Resultados por construcción y número de variables',13,true);
+ for(const g of r.groups){space(20);txt(g.kind==='variables'?'E-COM':RULE_NAMES[g.rule]+' / '+g.orientation,12,true);for(const o of g.orders){txt(o.k+' variable(s) / '+o.entries.length+' combinaciones / '+o.entries.filter(e=>e.status==='ok').length+' válidas',10,true);for(const e of o.leaders){txt((e.mentalRecommended?'[alternativa mental] ':'')+e.formula);txt(e.keys.map(k=>k+': '+featureName(k)).join('; '),9);txt('RMSE validación: '+fmt(e.validationRMSE)+'; MAE prueba: '+fmt(e.metrics?.test?.mae)+'; RMSE prueba: '+fmt(e.metrics?.test?.rmse)+'; cobertura prueba: '+fmt(e.metrics?.test?.featureCoverage*100)+'%; coste: '+e.mentalCost,9)} }}
+ txt('3. Diccionario de variables',13,true);const keys=[...new Set(r.groups.flatMap(g=>g.orders.flatMap(o=>o.entries.flatMap(e=>e.keys))))];for(const k of keys)txt(k+' — '+featureName(k)+': '+featureDescription(k),9);
+ txt('4. Reproducibilidad',13,true);txt('Semilla fija de partición: 28411. Alternativa mental: menor coste dentro del 5% del mejor RMSE de validación del grupo. El CSV adjunto a la descarga del programa contiene todas las combinaciones, incluidas las descartadas. La prueba no debe emplearse para volver a seleccionar funciones.');
+ for(let i=1;i<=p.getNumberOfPages();i++){p.setPage(i);p.setFontSize(8);p.setTextColor(105);p.text('LMM | '+i+' / '+p.getNumberOfPages(),195,290,{align:'right'})}p.save('LMM-barrido-mental.pdf')
+}
