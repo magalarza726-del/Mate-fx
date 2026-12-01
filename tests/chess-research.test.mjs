@@ -70,3 +70,18 @@ test('Macro MAE weights games equally even when lengths differ',()=>{
  const rows=[{gameId:'a',y:4},...Array.from({length:9},()=>({gameId:'b',y:0}))];
  const v=gameMetrics(rows,()=>0);assert.equal(v.macroMAE,2);assert.equal(v.worstGameMAE,4);assert.equal(metrics(rows,()=>0).mae,.4);
 });
+
+import {sameEngine,corpusIdentity,validateOfficialManifest,validateGameMetadata,validateScore} from '../assets/lmm/chess/corpus-integrity.mjs';
+test('Official corpus quotas, exact game metadata and stable engine identity',()=>{
+ const engine={name:'Stockfish 18 Lite',nodes:100000,perspective:'white',options:{Threads:1,Hash:64}};
+ const games=Array.from({length:1000},(_,i)=>({id:'game-'+i,plies:2,group:i<700?'gm':'master',white:'A',black:'B',whiteTitle:i<700?'GM':'IM',blackTitle:i<700?'GM':'FM',result:'1-0'}));
+ const m={games,engine};assert.equal(validateOfficialManifest(m),m);
+ assert.ok(sameEngine(engine,{options:{Hash:64,Threads:1},perspective:'white',nodes:100000,name:'Stockfish 18 Lite'}));
+ assert.equal(corpusIdentity(m),corpusIdentity({...m,games:games.slice().reverse()}));
+ assert.notEqual(corpusIdentity(m),corpusIdentity({...m,games:games.slice(1)}));
+ assert.throws(()=>validateOfficialManifest({...m,games:games.slice(1)}));
+ const g={...games[0],engine,positions:[{}, {}, {}]};assert.equal(validateGameMetadata(games[0],g,engine),g);
+ assert.throws(()=>validateGameMetadata(games[0],{...g,white:'Other'},engine));
+ assert.throws(()=>validateGameMetadata(games[0],{...g,id:'other'},engine));
+ assert.ok(validateScore({cp:0,mate:null}));assert.ok(validateScore({cp:null,mate:0}));assert.throws(()=>validateScore({cp:null,mate:null}));assert.throws(()=>validateScore({cp:1,mate:2}));
+});

@@ -36,3 +36,6 @@ Arena de comparación: https://magalarza726-del.github.io/OmegaZero/lmm-arena.ht
 
 ## Ajuste robusto y métricas por partida
 MAE usa ajuste iterativo reponderado de mínimos cuadrados (aproximación a desviación absoluta mínima); RMSE conserva mínimos cuadrados. Los modelos repetidos exactos se contabilizan y no se reevalúan. Se añade la mediana de entrenamiento como referencia MAE y se reportan métricas macro por partida para evitar que partidas largas dominen la interpretación. El criterio de selección sigue siendo la métrica por posición en validación, más penalización de términos; las métricas macro son diagnósticas. No cambia el formato portable del modelo.
+
+## Transición al corpus definitivo
+Datos ofrece «Comprobar corpus actualizado». Al detectar un corpus distinto, invalida el catálogo piloto, las partidas en memoria y el modelo activo, sin eliminar el modelo guardado del piloto. Las investigaciones en ejecución deben detenerse antes de importar o refrescar. Los resultados guardados se vinculan a la identidad del corpus y del motor. Se verifican cuotas, ID, metadatos, longitud, FEN reproducidos y evaluaciones de cada partida. La ejecución definitiva original se mantiene intacta durante esta actualización.
