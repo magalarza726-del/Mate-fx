@@ -1,0 +1,265 @@
+name: E-COM laboratorio - ablación, pesos, H1-H7 y torneos
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-ecom-lab.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-ecom-lab
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ecom-lab.test.mjs tests/depth-search.test.mjs tests/ecom-v2.test.mjs tests/ecom-v2-study.test.mjs
+  encode:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - run: node --max-old-space-size=4096 scripts/run-ecom-lab.mjs encode ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-encoded-${{ matrix.shard }}
+          path: work/ecom-lab/encoded-*.json
+  calibrate:
+    needs: encode
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        depth: [1,2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-encoded-*
+          merge-multiple: true
+          path: work/ecom-lab
+      - run: node --max-old-space-size=6144 scripts/run-ecom-lab.mjs calibrate ${{ matrix.depth }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-calibration-${{ matrix.depth }}
+          path: work/ecom-lab/calibration-*.json
+  deep:
+    needs: calibrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-calibration-2
+          path: work/ecom-lab
+      - run: node --max-old-space-size=4096 scripts/run-ecom-lab.mjs deep ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-deep-${{ matrix.shard }}
+          path: work/ecom-lab/deep-*.json
+  tournament:
+    needs: calibrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-calibration-2
+          path: work/ecom-lab
+      - run: node --max-old-space-size=4096 scripts/run-ecom-lab.mjs tournament ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-tournament-${{ matrix.shard }}
+          path: work/ecom-lab/tournament-*.json
+  publish:
+    needs: [deep,tournament]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-calibration-*
+          merge-multiple: true
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-deep-*
+          merge-multiple: true
+          path: work/ecom-lab
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-tournament-*
+          merge-multiple: true
+          path: work/ecom-lab
+      - run: node --max-old-space-size=4096 scripts/run-ecom-lab.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-results
+          path: assets/lmm/chess/corpus/ecom-lab-summary.json
+      - run: |
+          git config user.name "LMM E-COM lab"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/ecom-lab-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish E-COM laboratory experiments"
+          git pull --rebase origin main
+          git push origin main

@@ -342,7 +342,7 @@ async function openSelectionResearch(initialDepth=2){
   if(h===2){out.append(node('h3','Frontera de Pareto · validación'),table(['Grupo','Método','Variables','Top1 val','Top3 val','Kendall val','Pérdida cp val','Coste mental','Complejidad','Top1 prueba'],data.pareto.map(e=>[e.group,e.methodName,e.keys.join(' + '),pct(e.validation.top1),pct(e.validation.top3),fmt(e.validation.kendall),fmt(e.validation.cpLoss),e.mentalCost,e.complexity,pct(e.test.top1)])));if(data.prior)out.append(node('h3','Función lineal previa: x13 − 0,43678 x9'),table(['Profundidad','Top 1','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],Object.entries(data.prior.test).map(([k,v])=>[k,...metric(v)])));}for(const b of data.best){const e=b.leaders[0];if(!e)continue;out.append(node('h3',e.group+' · '+e.k+' variable(s)'),node('pre',e.formula));for(const c of e.components)out.append(node('p',c.name+' · '+c.latex+' · desplazamientos '+c.inputShift+', '+c.outputShift))}
   const exports=node('div',undefined,'chess-controls');exports.append(button('JSON resultados',()=>download('LMM-seleccion-H'+h+'.json',data)),button('CSV ranking',()=>{const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';const rows=[['grupo','método','variables','ecuación','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Spearman','Kendall','pérdida cp','cobertura','componentes'],...data.leaders.map(e=>[e.group,e.methodName,e.keys.join('+'),e.formula,e.validation.top1,e.test.top1,e.test.top3,e.test.top5,e.test.spearman,e.test.kendall,e.test.cpLoss,e.test.coverage,JSON.stringify(e.components)])];download('LMM-seleccion-H'+h+'.csv',rows.map(r=>r.map(esc).join(';')).join('\n'))}));out.append(exports);
  }catch(e){status.textContent=e.message}};
- depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('E-COM 2.0 · investigación',()=>{dlg.close();openEcomV2()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
+ depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('E-COM 2.0 · investigación',()=>{dlg.close();openEcomV2()}),button('Laboratorio E-COM · precisión y esfuerzo',()=>{dlg.close();openEcomLab()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
 }
 
 function renderDepthStudy(data,h,out,status){
@@ -397,4 +397,22 @@ async function openEcomV2(){
  }else status.textContent='Simulación aún sin informe publicado.';
  out.append(node('h3','Catálogo de variables'),table(['ID','Nombre','Definición','Versión'],V2_CATALOG.map(x=>[x.id,x.name,x.description,x.version])));
  }catch(e){if(id===seq)status.textContent=e.message}};h.onchange=reload;controls.append(button('Actualizar',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
+}
+
+async function openEcomLab(){
+ if(!active())return;
+ const dlg=dialog('lmm-ecom-lab','Laboratorio E-COM · precisión y esfuerzo'),body=section(dlg),out=node('section'),status=node('p','Consultando…'),controls=node('div',undefined,'chess-controls'),link=node('a','Ejecución oficial');
+ link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-ecom-lab.yml';link.target='_blank';link.rel='noopener noreferrer';
+ body.replaceChildren(node('p','Ablaciones fijas y reajustadas, valores materiales, movilidad por pieza, especialización, consenso, búsqueda selectiva y torneo piloto. Los resultados anteriores permanecen intactos.'),controls,link,status,out);if(!dlg.open)dlg.showModal();
+ let seq=0;const reload=async()=>{const id=++seq;out.replaceChildren();status.textContent='Consultando…';try{
+ const m=await loadIndex();let d=null;for(const base of [root,remoteRoot])try{const r=await fetch(new URL('ecom-lab-summary.json',base),{cache:'no-cache'});if(r.ok){const v=await r.json();if(v.schema==='lmm-ecom-lab'&&v.corpusIdentity===corpusIdentity(m)){d=v;break}}}catch{}
+ if(id!==seq)return;if(!d){status.textContent='Simulaciones sin informe consolidado aún.';return}
+ status.textContent='Informe publicado';
+ const cols=['Modelo','Familia','Variables','Coste mental estimado','Top1 val','Top1 prueba','Top3','Top5','Kendall','Pérdida cp'];
+ for(const c of d.calibration){out.append(node('h3','H'+c.depth+' · '+c.tested+' funciones'),table(cols,c.finalists.map(r=>[r.model.id,r.model.family,r.model.complexity,r.model.mentalCost,pct(r.validation.top1),pct(r.test.top1),pct(r.test.top3),pct(r.test.top5),fmt(r.test.kendall),fmt(r.test.cpLoss)])),node('p','Pareto: '+c.pareto.join(', ')),node('h4','Ablación'),table(['Modelo','Omitida','Top1 completo','Top1 fijo','Top1 reajustado'],c.ablation.map(a=>[a.parent,a.omitted,pct(a.base.top1),pct(a.fixed.top1),a.refit?pct(a.refit.metrics.top1):'—'])))}
+ for(const [h,l] of Object.entries(d.deep))out.append(node('h3','H'+h+' · ajuste directo'),table(cols,l.all.map(r=>[r.model.id,r.model.family,r.model.complexity,r.model.mentalCost,pct(r.validation.top1),pct(r.test.top1),pct(r.test.top3),pct(r.test.top5),fmt(r.test.kendall),fmt(r.test.cpLoss)])),node('p','Seleccionado con 100 raíces: '+l.selected[100].model.id));
+ out.append(node('h3','Búsqueda selectiva'),table(['Variante','Top1','Top3','Top5','Nodos'],Object.entries(d.adaptive).map(([k,r])=>[k,pct(r.metrics.top1),pct(r.metrics.top3),pct(r.metrics.top5),r.nodes])));
+ for(const [k,s] of Object.entries(d.tournament.standings))out.append(node('h3','Torneo · '+k),table(['COM','G','V','T','D','Sin resolver','Puntuación resuelta'],s.map(r=>[r.id,r.games,r.wins,r.draws,r.losses,r.unresolved,r.scoreResolved===null?'—':pct(r.scoreResolved)])));
+ out.append(button('JSON completo',()=>download('LMM-E-COM-lab.json',d)));
+ }catch(e){if(id===seq)status.textContent=e.message}};controls.append(button('Actualizar',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
 }
