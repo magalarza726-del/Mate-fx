@@ -1,0 +1,75 @@
+name: E-COM - comparación interacción F5 vs F7
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-ecom-basal-interaction.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ecom-basal-interaction
+  cancel-in-progress: false
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-basal
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-basal/external
+      - run: node --max-old-space-size=4096 scripts/compare-ecom-basal-interaction.mjs run ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: basal-shard-${{ matrix.shard }}
+          path: work/ecom-basal/basal-*.json
+  merge:
+    needs: research
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-basal
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-basal/external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: basal-shard-*
+          merge-multiple: true
+          path: work/ecom-basal
+      - run: node --max-old-space-size=4096 scripts/compare-ecom-basal-interaction.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: basal-results
+          path: |
+            work/ecom-basal/basal-summary.json
+            work/ecom-basal/basal-positions.json
