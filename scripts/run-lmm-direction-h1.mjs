@@ -9,7 +9,7 @@ const config={researchMode:'direction',depth:1,line:'universal',scope:'both',per
 if(mode==='merge'){
  const results=[];for(let i=0;i<groups.length;i++)results.push(JSON.parse(await readFile(dir+'/'+i+'.json','utf8')));
  const first=results[0];for(let i=0;i<results.length;i++){const r=results[i];if(r.schema!=='lmm-chess-approximations'||r.totalGames!==1000||r.corpusIdentity!==identity||!sameEngine(r.engine,manifest.engine)||stableJson(r.partitions)!==stableJson(first.partitions)||stableJson(r.counts)!==stableJson(first.counts)||r.config.depth!==1||r.config.researchMode!=='direction'||!r.config.exhaustive||r.groups.length!==1||r.groups[0].id!==groups[i].id||stableJson(r.groups[0].methods.map(m=>m.method))!==stableJson(methodIds)||r.gameId!==first.gameId)throw Error('Grupo incompatible '+i)}
- const merged={...first,config:{...config,line:'both',shortlist:23},groups:results.flatMap(r=>r.groups),classic:first.classic,tested:results.reduce((s,r)=>s+r.tested,0),generatedAt:new Date().toISOString()};
+ const merged={...first,config:{...config,line:'both',shortlist:27},groups:results.flatMap(r=>r.groups),classic:first.classic,tested:results.reduce((s,r)=>s+r.tested,0),generatedAt:new Date().toISOString()};
  if(merged.classic.length!==47)throw Error('Curva descriptiva incompleta');
  const potential=groups.reduce((sum,g)=>sum+[1,2,3].reduce((s,k)=>s+choose(g.keys.length,k),0),0)*METHODS.length;
  const winners=merged.groups.flatMap(g=>g.methods.flatMap(m=>m.orders.filter(o=>o.best).map(o=>({group:g.id,kind:g.kind,method:m.method,methodName:m.methodName,k:o.k,...o.best,series:undefined}))));

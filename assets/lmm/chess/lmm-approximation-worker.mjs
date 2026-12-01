@@ -5,7 +5,7 @@ async function checkpoint(){await sleep(0);while(paused&&!stopped)await sleep(80
 self.onmessage=async({data:d})=>{
  if(d.type==='pause'){paused=true;return}if(d.type==='resume'){paused=false;return}if(d.type==='stop'){stopped=true;return}if(d.type!=='run'||running)return;
  running=true;paused=stopped=false;try{
- const c={...d.config,researchMode:d.config.researchMode==='direction'?'direction':'module',depth:d.config.researchMode==='direction'?normalizeDepth(d.config.depth):1,iterations:Math.max(1,Math.min(100,Math.trunc(d.config.iterations)||8)),maxVariables:Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),shortlist:d.config.exhaustive?23:6};
+ const c={...d.config,researchMode:d.config.researchMode==='direction'?'direction':'module',depth:d.config.researchMode==='direction'?normalizeDepth(d.config.depth):1,iterations:Math.max(1,Math.min(100,Math.trunc(d.config.iterations)||8)),maxVariables:Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),shortlist:d.config.exhaustive?27:6};
  const methods=METHODS.filter(m=>c.methods.includes(m.id));if(!methods.length)throw Error('Selecciona al menos un método');
  const result={schema:'lmm-chess-approximations',version:1,config:c,methods:methods.map(m=>({id:m.id,name:m.name})),groups:[],classic:[],totalGames:d.games.length,gameId:d.selectedGame?.id,createdAt:new Date().toISOString(),tested:0};
  const groups=c.line==='classic'?[]:groupsFor(c.scope,c.perspective).filter(g=>!c.groupId||g.id===c.groupId);

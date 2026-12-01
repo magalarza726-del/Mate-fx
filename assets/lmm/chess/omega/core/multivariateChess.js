@@ -20,7 +20,11 @@ export const MULTIVARIATE_PARAMETERS=Object.freeze([
  ['Torres en columnas abiertas','Torres propias en columnas sin peones de ningún bando.'],
  ['Puestos avanzados','Caballos propios en filas relativas 4–7, protegidos por peón, sin peones rivales en columnas adyacentes capaces de atacarlos por avance geométrico.'],
  ['Pareja de alfiles','1 si hay alfiles propios en ambos colores de casilla, 0 si no.'],
- ['Fase de partida','Material no peón de ambos bandos: C/A=1, T=2, D=4; dividido por 24 y limitado a [0,1].']
+ ['Fase de partida','Material no peón de ambos bandos: C/A=1, T=2, D=4; dividido por 24 y limitado a [0,1].'],
+ ['Déficit de defensa ponderado','Suma del valor de cada pieza propia no rey por max(0, atacantes rivales − defensores propios); ataques geométricos.'],
+ ['Ventaja del atacante barato','Suma sobre piezas rivales no rey atacadas de max(0, valor objetivo − valor del atacante propio más barato); rey atacante tiene coste 100. No es SEE ni garantiza captura legal.'],
+ ['Movilidad segura geométrica','Destinos geométricos disponibles no atacados por el rival en la posición estática, incluidas avanzadas de peón; no implica legalidad ni seguridad tras mover.'],
+ ['Escape del rey','Casillas vecinas al rey propio no ocupadas por aliados ni atacadas geométricamente por el rival en el tablero actual; no implica movimiento legal tras modificar ocupación.']
 ].map(([name,description],i)=>Object.freeze({id:'x'+(i+1),name,description})));
 const FILES='abcdefgh', V={p:1,n:3,b:3.25,r:5,q:9,k:0}, PH={p:0,n:1,b:1,r:2,q:4,k:0};
 const D=[[1,0],[-1,0],[0,1],[0,-1]], B=[[1,1],[1,-1],[-1,1],[-1,-1]], K=[...D,...B], N=[[1,2],[1,-2],[-1,2],[-1,-2],[2,1],[2,-1],[-2,1],[-2,-1]];
@@ -40,6 +44,12 @@ function mobility(p,board,map,ep){
  if(p.type!=='p')return map.filter(s=>board.get(s)?.color!==p.color).length;
  const d=direction(p.color),one=sq(p.f,p.r+d),two=sq(p.f,p.r+2*d);
  return map.filter(s=>(board.has(s)&&board.get(s).color!==p.color)||s===ep).length+Number(!!one&&!board.has(one)) + Number(relative(p)===2&&!!one&&!!two&&!board.has(one)&&!board.has(two));
+}
+function safeMobility(p,board,map,ep,oppA){
+ const safe=s=>!!s&&!oppA.has(s);
+ if(p.type!=='p')return map.filter(s=>board.get(s)?.color!==p.color&&safe(s)).length;
+ const d=direction(p.color),one=sq(p.f,p.r+d),two=sq(p.f,p.r+2*d);
+ return map.filter(s=>((board.has(s)&&board.get(s).color!==p.color)||s===ep)&&safe(s)).length+Number(!!one&&!board.has(one)&&safe(one))+Number(relative(p)===2&&!!one&&!!two&&!board.has(one)&&!board.has(two)&&safe(two));
 }
 function pins(king,board,color){
  if(!king)return 0;let count=0;
@@ -61,6 +71,7 @@ export function evaluateParameters(position,color){
  const files=Array.from({length:8},(_,f)=>pawns.filter(p=>p.f===f).length);
  const pawnA=new Set(pawns.flatMap(p=>map.get(p.square)));
  const ring=new Set(K.map(([df,dr])=>sq(enemy.f+df,enemy.r+dr)).filter(Boolean));
+ const byTarget=(side)=>{const m=new Map();for(const p of side)for(const t of map.get(p.square)){const a=m.get(t)||[];a.push(p);m.set(t,a)}return m},our=byTarget(own),their=byTarget(opp);
  const values=[
  sum(own,p=>mobility(p,board,map.get(p.square),ep)),
  [...ownA].filter(s=>!center.has(s)&&(color==='w'?Number(s[1])>=5:Number(s[1])<=4)).length,
@@ -81,7 +92,11 @@ export function evaluateParameters(position,color){
  own.filter(p=>p.type==='r'&&!pawns.some(q=>q.f===p.f)&&!enemyPawns.some(q=>q.f===p.f)).length,
  own.filter(p=>p.type==='n'&&relative(p)>=4&&relative(p)<=7&&pawnA.has(p.square)&&!enemyPawns.some(q=>Math.abs(q.f-p.f)===1&&(p.r-q.r)*direction(q.color)>=1)).length,
  Number(new Set(own.filter(p=>p.type==='b').map(p=>(p.f+p.r)%2)).size===2),
- Math.min(1,sum(pieces,p=>PH[p.type])/24)
+ Math.min(1,sum(pieces,p=>PH[p.type])/24),
+ sum(own.filter(p=>p.type!=='k'),p=>V[p.type]*Math.max(0,(their.get(p.square)?.length||0)-(our.get(p.square)?.length||0))),
+ sum(opp.filter(p=>p.type!=='k'&&our.has(p.square)),p=>Math.max(0,V[p.type]-Math.min(...our.get(p.square).map(q=>q.type==='k'?100:V[q.type])))),
+ sum(own,p=>safeMobility(p,board,map.get(p.square),ep,oppA)),
+ K.map(([df,dr])=>sq(king.f+df,king.r+dr)).filter(s=>s&&board.get(s)?.color!==color&&!oppA.has(s)).length
  ];
  return Object.fromEntries(values.map((v,i)=>['x'+(i+1),v]));
 }

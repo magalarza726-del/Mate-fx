@@ -1,5 +1,5 @@
 import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
-import {groupsFor} from '../assets/lmm/chess/mental-sweep.mjs';
+import {groupsFor,choose} from '../assets/lmm/chess/mental-sweep.mjs';
 import {validateOfficialManifest,validateGameMetadata,validateScore,corpusIdentity,stableJson,sameEngine} from '../assets/lmm/chess/corpus-integrity.mjs';
 const root=new URL('../assets/lmm/chess/corpus/',import.meta.url),manifest=validateOfficialManifest(JSON.parse(await readFile(new URL('manifest.json',root),'utf8')));
 const researchMode=process.argv[4]==='direction'?'direction':'module',filename=researchMode==='direction'?'mental-direction-3.json':'mental-sweep-3.json';
@@ -10,7 +10,7 @@ if(mode==='merge'){
  const results=[];for(let i=0;i<all.length;i++)results.push(JSON.parse(await readFile(dir+'/'+i+'.json','utf8')));
  const base=results[0];for(let i=0;i<results.length;i++){const r=results[i];if(r.corpusIdentity!==identity||!sameEngine(r.engine,manifest.engine)||stableJson(r.partitions)!==stableJson(base.partitions)||r.groups.length!==1||r.groups[0].id!==all[i].id||r.config.maxVariables!==3||(r.config.researchMode||'module')!==researchMode||r.totalGames!==1000)throw Error('Incompatible result '+i)}
  const merged={...base,config:{...base.config,groupId:undefined},groups:results.flatMap(r=>r.groups),tested:results.reduce((s,r)=>s+r.tested,0),valid:results.reduce((s,r)=>s+r.valid,0),elapsedMs:results.reduce((s,r)=>s+r.elapsedMs,0),elapsedDefinition:'sum of runner milliseconds',generatedAt:new Date().toISOString()};
- if(merged.tested!==17041)throw Error('Incomplete sweep: '+merged.tested);
+ if(merged.tested!==all.reduce((s,g)=>s+[1,2,3].reduce((n,k)=>n+choose(g.keys.length,k),0),0))throw Error('Incomplete sweep: '+merged.tested);
  await writeFile(new URL(filename,root),JSON.stringify(merged));console.log('MERGED',merged.tested,merged.valid);
 }else{
  const i=Number(process.argv[3]??0);if(!Number.isInteger(i)||!all[i])throw Error('Unknown group index');

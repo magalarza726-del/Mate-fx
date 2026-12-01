@@ -5,7 +5,7 @@ import {Chess} from '../assets/lmm/chess/research-core.mjs';
 test('Exact unordered combinations and all matrix orientations plus E-COM',()=>{
  assert.equal([...combinations(17,3)].length,680);assert.equal(choose(23,3),1771);
  assert.equal(groupsFor().length,19);assert.equal(groupsFor('matrix','signed').length,9);assert.equal(groupsFor('variables').length,1);
- assert.equal(groupsFor().reduce((s,g)=>s+[1,2,3].reduce((a,k)=>a+choose(g.keys.length,k),0),0),17041);
+ assert.equal(groupsFor().reduce((s,g)=>s+[1,2,3].reduce((a,k)=>a+choose(g.keys.length,k),0),0),18297);
  assert.ok(redundant(['K','U','E']));assert.ok(!redundant(['K','E']));assert.ok(redundant(['sigma1','sigmaMax']));
 });
 test('Universal exact affine model, train-only scaling, simple coefficients',()=>{

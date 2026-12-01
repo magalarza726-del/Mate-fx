@@ -1,0 +1,90 @@
+name: LMM Selección H2 - minimax y Pareto
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-selection-h2.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-selection-h2
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess
+      - run: node --test tests/selection-h2.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h1-dataset
+          run-id: 46573103555
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/selection-h2
+      - run: node scripts/run-selection-h2.mjs partition
+      - run: python scripts/selection_h2.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h2-dataset
+          path: work/selection-h2/h2.json
+  research:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        group: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h2-dataset
+          path: work/selection-h2
+      - run: node --max-old-space-size=4096 scripts/run-selection-h2.mjs run ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h2-rank-${{ matrix.group }}
+          path: work/selection-h2/rank-*.json
+  publish:
+    needs: research
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: selection-h2-rank-*
+          path: work/selection-h2
+          merge-multiple: true
+      - run: node scripts/run-selection-h2.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h2-results
+          path: |
+            assets/lmm/chess/corpus/selection-h2-summary.json
+            work/selection-h2/ranking.csv
+      - run: |
+          git config user.name "LMM selection H2 automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/selection-h2-summary.json
+          git commit -m "Publish LMM selection H2 minimax and Pareto results"
+          git pull --rebase origin main
+          git push origin main
