@@ -10,7 +10,9 @@ const V={p:1,n:3,b:3.25,r:5,q:9,k:4}, files='abcdefgh';
 const zero=()=>Array.from({length:8},()=>Array(8).fill(0));
 const pos=s=>[8-Number(s[1]),files.indexOf(s[0])];
 const add=(m,s,v)=>{const [r,c]=pos(s);if(r>=0&&r<8&&c>=0&&c<8)m[r][c]+=v};
-export function matrices(fen,rule='combined',side=null){
+export function normalizeWeights(weights={}){const out={};for(const k of MATRIX_RULES){const v=Number(weights[k]??0);if(!Number.isFinite(v)||Math.abs(v)>100)throw Error('Peso matricial inválido: '+k);if(v!==0)out[k]=v}if(!Object.keys(out).length)throw Error('Selecciona al menos un peso distinto de cero.');return out}
+export function matrices(fen,rule='combined',side=null,weights=null){
+ if(rule==='custom'){let A=zero();for(const [k,v] of Object.entries(normalizeWeights(weights||{})))A=matrixAdd(A,matrixScale(matrices(fen,k,side),v));return A}
  if(!MATRIX_RULES.includes(rule))throw Error('Regla matricial desconocida');
  if(['material','control','combined'].includes(rule)){const built=buildPositionMatrix(fen,side?{color:side}:{});const A=built[rule==='combined'?'matrix':rule];return side==='b'?matrixScale(A,-1):A}
  const chess=new Chess(fen),m=zero(),pieces=chess.board().flat().filter(Boolean);
@@ -61,8 +63,8 @@ export function chessVariables(fen,energy=false){
  return diff;
 }
 export function allProperties(matrix){const a=algebraicProperties(matrix);return Object.fromEntries(PROPERTIES.map(k=>[k,/^sigma[1-8]$/.test(k)?a.singularValues[Number(k.slice(5))-1]:a[k]]))}
-export function inspect(fen,rule){const matrix=matrices(fen,rule);return {matrix,properties:allProperties(matrix),variables:chessVariables(fen,true)}}
-export function matrixPair(fen,rule){return {white:matrices(fen,rule,'w'),black:matrices(fen,rule,'b')}}
+export function inspect(fen,rule,weights){const matrix=matrices(fen,rule,null,weights);return {matrix,properties:allProperties(matrix),variables:chessVariables(fen,true)}}
+export function matrixPair(fen,rule,weights){return {white:matrices(fen,rule,'w',weights),black:matrices(fen,rule,'b',weights)}}
 function differenceProperties(w,b){const x=allProperties(w),y=allProperties(b);return Object.fromEntries(PROPERTIES.map(k=>[k,x[k]-y[k]]))}
 function rowProperty(row,model,terms=null){const transform=A=>terms?transformed(A,terms):A;if(row.pair)return property(transform(row.pair.white),model.property)-property(transform(row.pair.black),model.property);return row.matrix?property(transform(row.matrix),model.property):NaN}
 export function seeded(seed=28411){let a=seed>>>0;return()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
@@ -103,7 +105,7 @@ export function prepare(rows,config){
  const energy=config.variables?.some(k=>['K','U','E'].includes(k));
  return rows.map(r=>{try{
   if(config.mode==='variables')return {...r,features:chessVariables(r.fen,energy)};
-  const base=config.orientation==='difference'?{pair:matrixPair(r.fen,config.rule)}:{matrix:matrices(r.fen,config.rule)};
+  const base=config.orientation==='difference'?{pair:matrixPair(r.fen,config.rule,config.weights)}:{matrix:matrices(r.fen,config.rule,null,config.weights)};
   return config.mode==='property'?{...r,features:{[config.property]:rowProperty(base,config)}}:{...r,...base};
  }catch{return r}});
 }
@@ -135,14 +137,14 @@ export function candidate(train,config,rng,iteration,elite){
   if(!terms.some(t=>t.coef&&t.power))return null;
   const v=train.map(r=>rowProperty(r,config,terms));if(v.some(x=>!Number.isFinite(x)))return null;
   const scale=Math.max(1,...v.map(Math.abs)),map=new Map(train.map((r,i)=>[r,v[i]/scale]));
-  const coeff=fit(train,r=>[1,map.get(r)],config);return coeff?{mode,terms,property:config.property,rule:config.rule,orientation:config.orientation,coeff,scale}:null;
+  const coeff=fit(train,r=>[1,map.get(r)],config);return coeff?{mode,terms,property:config.property,rule:config.rule,weights:config.weights,orientation:config.orientation,coeff,scale}:null;
  }
  const keys=mode==='property'?[config.property]:config.variables;
  const terms=iteration===0?[{key:keys.includes('x13')?'x13':keys[0],kind:config.families.includes('linear')?'linear':config.families[0]}]:config.generational&&elite&&rng()<.4?elite.terms.map(t=>({...t,kind:rnd(rng,config.families)})):Array.from({length:1+Math.floor(rng()*config.terms)},()=>({key:rnd(rng,keys),kind:rnd(rng,config.families)}));
  const unique=[...new Map(terms.map(t=>[t.key+':'+t.kind,t])).values()].map(t=>({...t,scale:Math.max(1,...train.map(r=>Math.abs(r.features?.[t.key]??NaN)))}));
  const composition=config.composition;
  const coeff=fit(train,r=>{const f=unique.map(t=>scalarTerm(r,t));return composition==='product'?[1,f.reduce((a,b)=>a*b,1)]:[1,...f]},config);
- return coeff?{mode,terms:unique,coeff,composition,rule:config.rule,orientation:config.orientation,property:config.property}:null;
+ return coeff?{mode,terms:unique,coeff,composition,rule:config.rule,weights:config.weights,orientation:config.orientation,property:config.property}:null;
 }
 export function formula(m){const target=m.orientation==='difference'?'Δ'+m.property:m.property;if(m.mode==='transform')return 'F(A) = '+m.terms.map(t=>t.coef+'·'+(t.power===0?'I':'A^'+t.power)).join(' + ')+'; S = '+m.coeff[0]+' + '+m.coeff[1]+'·'+target+'(F(A))/'+m.scale;
  const t=m.terms.map(t=>t.kind+'('+(m.mode==='property'?target:t.key)+'/'+t.scale+')');
@@ -155,7 +157,7 @@ export function normalizeConfig(c={}){
  if(variables.includes('K')&&variables.includes('U')&&variables.includes('E'))variables.splice(variables.indexOf('E'),1);
  const families=[...new Set((c.families||Object.keys(bases)).filter(k=>Object.hasOwn(bases,k)))];
  const cap=(n,d,a,b)=>Math.max(a,Math.min(b,Math.trunc(Number(n)||d)));
- return {mode,orientation:c.orientation==='difference'?'difference':'signed',rule:MATRIX_RULES.includes(c.rule)?c.rule:'combined',property:PROPERTIES.includes(c.property)?c.property:'trace',variables:variables.length?variables:['x13'],families:families.length?families:['linear'],iterations:cap(c.iterations,1000,1,10000),terms:cap(c.terms,3,1,3),splitSeed:SPLIT_SEED,decimals:Number.isInteger(+c.decimals)?Math.max(0,Math.min(6,+c.decimals)):3,magnitude:cap(c.magnitude,9999,1,999999),seed:cap(c.seed,28411,1,2147483647),generational:c.generational!==false,composition:c.composition==='product'?'product':'sum',objective:c.objective==='rmse'?'rmse':'mae'};
+ return {mode,orientation:c.orientation==='difference'?'difference':'signed',rule:c.rule==='custom'?'custom':MATRIX_RULES.includes(c.rule)?c.rule:'combined',weights:c.rule==='custom'?normalizeWeights(c.weights):null,property:PROPERTIES.includes(c.property)?c.property:'trace',variables:variables.length?variables:['x13'],families:families.length?families:['linear'],iterations:cap(c.iterations,1000,1,10000),terms:cap(c.terms,3,1,3),splitSeed:SPLIT_SEED,decimals:Number.isInteger(+c.decimals)?Math.max(0,Math.min(6,+c.decimals)):3,magnitude:cap(c.magnitude,9999,1,999999),seed:cap(c.seed,28411,1,2147483647),generational:c.generational!==false,composition:c.composition==='product'?'product':'sum',objective:c.objective==='rmse'?'rmse':'mae'};
 }
 
 /** Métricas de referencia: constante 0, media de entrenamiento y material simple. */
@@ -168,3 +170,19 @@ export function modelSeries(model,game){
  return {series:rows.map(r=>{let predicted=null;try{const v=predict(model,r);if(Number.isFinite(v))predicted=v}catch{}return {ply:r.ply,cp:r.cp,mate:r.mate,predicted}}),
  transformed:model.mode==='transform'?transformedSeries(model,rows.filter(r=>r.matrix||r.pair)):[]};
 }
+
+export const MODEL_VERSION=1;
+export function validateModel(input){
+ const m=input?.model||input;
+ if(!m||!['property','transform','variables'].includes(m.mode)||!Array.isArray(m.terms)||m.terms.length<1||m.terms.length>3||!Array.isArray(m.coeff)||m.coeff.some(x=>!Number.isFinite(x)||Math.abs(x)>1e6))throw Error('Modelo LMM inválido');
+ if(m.mode!=='variables'&&(!PROPERTIES.includes(m.property)||!['custom',...MATRIX_RULES].includes(m.rule)||!['signed','difference',undefined].includes(m.orientation)))throw Error('Propiedad o matriz no admitida');
+ if(m.rule==='custom')normalizeWeights(m.weights);
+ if(m.mode==='transform'){if(m.coeff.length!==2||!Number.isFinite(m.scale)||m.scale<=0||m.terms.some(t=>!Number.isInteger(t.power)||t.power<0||t.power>3||!Number.isFinite(t.coef)||Math.abs(t.coef)>1e6))throw Error('Transformación no admitida')}
+ else{if(!['sum','product'].includes(m.composition)||m.coeff.length!==(m.composition==='product'?2:m.terms.length+1)||m.terms.some(t=>!(m.mode==='variables'?VARIABLES.includes(t.key):t.key===m.property)||!Object.hasOwn(bases,t.kind)||!Number.isFinite(t.scale)||t.scale<=0))throw Error('Términos no admitidos')}
+ return m;
+}
+export function evaluateModelFen(input,fen){const m=validateModel(input);const row=prepare([{fen}],m.mode==='variables'?{...m,variables:m.terms.map(t=>t.key)}:m)[0];const v=predict(m,row);if(!Number.isFinite(v)||Math.abs(v)>1e12)throw Error('Modelo no finito para esta posición');return v}
+export function chooseModelMove(chess,input){const m=validateModel(input),side=chess.turn(),moves=chess.moves({verbose:true});let best=null;
+ for(const move of moves){chess.move({from:move.from,to:move.to,promotion:move.promotion});let score;try{score=chess.isCheckmate()?(side==='w'?1e14:-1e14):chess.isDraw()?0:evaluateModelFen(m,chess.fen())}catch{score=null}finally{chess.undo()}
+ if(score===null)continue;const utility=side==='w'?score:-score;if(!best||utility>best.utility)best={from:move.from,to:move.to,promotion:move.promotion,san:move.san,score,utility}}
+ if(!best&&moves.length)throw Error('Ninguna jugada legal recibió evaluación válida');return best}

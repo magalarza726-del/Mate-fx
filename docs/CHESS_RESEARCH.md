@@ -27,3 +27,6 @@ Los motores proceden de OmegaZero y conservan sus licencias.
 La división usa semilla fija 28411 independiente de la semilla de búsqueda. Se comparan modelos con 0, media del entrenamiento y balance de material. El test se mantiene fuera de la selección, pero revisar repetidamente sus resultados puede sesgar decisiones humanas; reservar un corpus externo para confirmación. Último modelo persistido en IndexedDB por proyecto y origen; se puede proyectar sobre cualquier partida de ese corpus.
 
 Las nueve matrices admiten modo firmado original o diferencia de propiedades de matrices separadas de blancas y negras (las contribuciones de cada bando son positivas, no se separan por el signo de la matriz neta). En transformación se aplica la misma F a ambos bandos y se calcula p(F(Aw))−p(F(Ab)). La interfaz informa si el modelo supera la referencia de validación; el conjunto de prueba no elige el modelo. El piloto evaluado se publicó desde la ejecución https://github.com/magalarza726-del/Mate-fx/actions/runs/46551742210.
+
+## Ampliaciones
+Constructor personalizado A = sum(w_i A_i), pesos entre -100 y 100, nueve matrices base; la receta se exporta con el modelo. PDF descargable con metodología, ecuación, métricas, gráfico y particiones. Evaluador portable valida JSON y escoge jugada legal por búsqueda de una semijugada; no ejecuta código del archivo.

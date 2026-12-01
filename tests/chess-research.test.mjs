@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries,matrixPair,modelSeries} from '../assets/lmm/chess/research-core.mjs';
+import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries,matrixPair,modelSeries,evaluateModelFen,chooseModelMove} from '../assets/lmm/chess/research-core.mjs';
 import {MASTER_GAMES} from '../assets/lmm/chess/omega/data/masterGames.js';
 test('Pilot contains real legal PGNs without fabricated scores',()=>{
  assert.equal(MASTER_GAMES.length,13);
@@ -51,4 +51,12 @@ test('Published pilot: real-score provenance, complete replay lengths, mates dis
  assert.equal(d.engine.nodes,12000);assert.equal(d.engine.perspective,'white');
  assert.equal(d.games.reduce((a,g)=>a+g.scores.length,0),981);
  for(const g of MASTER_GAMES){const p=d.games.find(x=>x.id===g.id);assert.equal(p.scores.length,g.plies+1);assert.ok(p.scores.every(r=>Number.isFinite(r[0])&&r[1]===null||r[0]===null&&Number.isInteger(r[1])))}
+});
+
+test('Custom weights and portable model, legal move selection',()=>{
+ const f=new Chess(),a=matrices(f.fen(),'custom',null,{material:2,control:.5}),m=matrices(f.fen(),'material'),q=matrices(f.fen(),'control');
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++)assert.ok(Math.abs(a[i][j]-2*m[i][j]-.5*q[i][j])<1e-9);
+ const model={mode:'variables',terms:[{key:'x13',kind:'linear',scale:1}],coeff:[0,1],composition:'sum'};
+ assert.equal(evaluateModelFen(model,f.fen()),0);const move=chooseModelMove(f,model);assert.ok(move);assert.equal(f.history().length,0);assert.ok(f.move(move.san));
+ assert.throws(()=>matrices(f.fen(),'custom',null,{material:0}));assert.throws(()=>evaluateModelFen({...model,coeff:[0,Infinity]},f.fen()));
 });
