@@ -31,7 +31,7 @@ function validateManifest(m){if(!Array.isArray(m?.games)||!m.engine?.name||!Numb
 async function loadIndex(){
  if(index)return index;if(loading)return loading;
  loading=(async()=>{try{const local=await stored('corpus');if(local){validateManifest(local);origin='local';return index=local}}catch(e){console.warn(e)}
- try{const r=await fetch(new URL('manifest.json',root));if(r.ok){const m=validateManifest(await r.json());if(m.games.length){origin='packaged';return index=m}}}catch(e){console.warn(e)}
+ try{const r=await fetch(new URL('manifest.json',root));if(r.ok){const raw=await r.json();if(raw.status==='pending')return index={games:pilot,engine:null};const m=validateManifest(raw);if(m.games.length){origin='packaged';return index=m}}}catch(e){console.warn(e)}
  origin='pilot';return index={games:pilot,engine:null};})().finally(()=>loading=null);return loading;
 }
 async function loadGame(id){
@@ -52,7 +52,7 @@ function label(text,control){const l=node('label',text);l.append(control);return
 function select(items,value){const s=node('select');for(const x of items){const [v,t]=Array.isArray(x)?x:[x,x];const o=node('option',t);o.value=v;s.append(o)}s.value=value;return s}
 function num(v,min,max){const x=node('input');x.type='number';x.value=v;x.min=min;x.max=max;return x}
 function table(headers,rows){const t=node('table'),h=node('tr');headers.forEach(x=>h.append(node('th',x)));t.append(h);for(const row of rows){const tr=node('tr');row.forEach(v=>tr.append(node('td',v==null?'—':typeof v==='number'&&!Number.isFinite(v)?String(v):String(v))));t.append(tr)}return t}
-const score=p=>p.mate!=null?'M'+(p.mate>0?'+':'')+p.mate:p.cp!=null?(p.cp/100).toFixed(2):'Sin evaluar';
+const score=p=>p.mate===0&&p.winner?'Mate · '+p.winner:p.mate!=null?'M'+(p.mate>0?'+':'')+p.mate:p.cp!=null?(p.cp/100).toFixed(2):'Sin evaluar';
 function plotGame(){
  if(!active())return;
  const data=game?.positions.some(p=>Number.isFinite(p.cp))?{filename:game.id+'.csv',sheet:game.white+' vs '+game.black,headers:['Semijugada','Stockfish (peones)'],rows:game.positions.map(p=>[p.ply,p.mate==null&&Number.isFinite(p.cp)?p.cp/100:null]),xColumn:'0',yColumn:'1'}:null;
@@ -91,7 +91,7 @@ function plotResult(result,key='prediction'){
  calc.setExpression({id:'__lmm_chess_model_0',latex,secret:true,color:'#b44a3a',points:true,lines:false});
 }
 async function openResearch(){
- if(!active())return;const dlg=dialog('lmm-chess-research','Investigación · Ajedrez'),body=section(dlg);if(worker&&dlg.open)return;if(!dlg.open)dlg.showModal();body.replaceChildren();
+ if(!active())return;const dlg=dialog('lmm-chess-research','Investigación · Ajedrez'),body=section(dlg);if(worker){if(!dlg.open)dlg.showModal();return}if(!dlg.open)dlg.showModal();body.replaceChildren();
  const m=await loadIndex();body.append(node('p',summary(m),'chess-note'));
  const mode=select([['property','Propiedad matricial: f(p(A))'],['transform','Transformación de matriz: p(F(A))'],['variables','Variables ajedrecísticas · E-COM']],'property');
  const rule=select(MATRIX_RULES,'combined'),prop=select(PROPERTIES,'trace'),iterations=num(1000,1,10000),terms=num(3,1,3),decimals=num(3,0,6),magnitude=num(9999,1,999999),seed=num(28411,1,2147483647),objective=select(['mae','rmse'],'mae'),composition=select([['sum','Suma'],['product','Producto']],'sum');
@@ -121,7 +121,7 @@ async function openResearch(){
 function renderResult(result,out){
  result.projectId=project();out.replaceChildren(node('h3','Mejor función'),node('pre',result.formula),node('p','Complejidad: '+result.model.terms.length+' términos · '+(result.elapsedMs/1000).toFixed(1)+' s · búsqueda sobre muestras, métricas finales sobre conjuntos completos.'));
  const keys=['mae','rmse','max','r2','pearson','spearman','sign','coverage'];out.append(table(['Conjunto','Partidas','Posiciones',...keys],['train','validation','test'].map(k=>[k,result.groups[k].length,result[k]?.n,...keys.map(x=>Number.isFinite(result[k]?.[x])?result[k][x].toFixed(4):null)])));
- const a=node('div',undefined,'chess-controls');a.append(button('Mostrar aproximación',()=>plotResult(result)),button('Exportar modelo y métricas JSON',()=>download('lmm-chess-model.json',result)));
+ const a=node('div',undefined,'chess-controls');a.append(button('Mostrar aproximación',()=>plotResult(result)),button('Exportar modelo y métricas JSON',()=>download('lmm-chess-model.json',result)),button('Exportar informe Markdown',()=>download('lmm-chess-report.md','# LMM · Investigación de ajedrez\n\n'+result.formula+'\n\nMotor: '+result.engine.name+'; nodos: '+result.engine.nodes+'\n\n'+['train','validation','test'].map(k=>k+': '+JSON.stringify(result[k])).join('\n\n')+'\n\nConfiguración: '+JSON.stringify(result.config)+'\n\nParticiones: '+JSON.stringify(result.groups))));
  if(result.transformed?.length){const p=select(PROPERTIES,result.model.property);a.append(label('Otra propiedad de la misma F(A)',p),button('Graficar propiedad',()=>plotResult(result,p.value)),button('Exportar propiedades',()=>download('lmm-transform-properties.json',result.transformed)))}
  out.append(a);
 }

@@ -1,0 +1,23 @@
+# Investigación de ajedrez en LMM
+## Estado
+La colección piloto contiene 13 partidas reales de OmegaZero, sin evaluaciones precalculadas ni títulos verificados. No se contabilizan como 1.000 partidas. El corpus completo se publica solo cuando se alcanzan las cuotas exactas 700 GM–GM y 300 IM/FM–IM/FM.
+
+## Construcción
+Obtener PGN con títulos WhiteTitle y BlackTitle verificables, licencia de redistribución y procedencia. Lichess (https://database.lichess.org/) ofrece PGN CC0. Para partidas OTB, comprobar títulos y ritmo antes de usar --otb. No inferir título por rating.
+
+Clonar OmegaZero y fijar revisión `b4f9cfce0d3893dc76ef868c6d721d523a15acad`. Usar su archivo `public/engine/stockfish-18-lite-single.js` con el WASM vecino. Instalar `python -m pip install python-chess zstandard`. Ejecutar desde Mate-fx:
+
+```bash
+python scripts/build_chess_corpus.py --pgn partidas.pgn.zst \
+  --engine node /ruta/OmegaZero/public/engine/stockfish-18-lite-single.js \
+  --source https://database.lichess.org/ --license CC0-1.0 \
+  --nodes 100000 --resume --bundle corpus.json
+```
+
+El preparador selecciona de forma reproducible, deduplica por secuencia de movimientos, limita apariciones por jugador, excluye variantes y partidas no terminadas, y guarda puntos de reanudación por partida. Registra la configuración, nombre del motor y hashes. Stockfish 18 nativo también es admitido, pero no debe mezclarse con Lite. Las posiciones terminales reciben score reglamentario; los mates se registran por separado. Se preserva el historial del juego para el análisis. El coste aproximado para 81.000 posiciones × 100.000 nodos es 8.100 millones de nodos.
+
+Importar corpus.json desde Datos o publicar manifest.json y games/*.json bajo assets/lmm/chess/corpus/. No publicar selection.json ni duplicar el bundle. La muestra piloto es independiente.
+## Uso y metodología
+Menú > Proyectos de ejemplo > Ajedrez. Datos permite seleccionar, consultar PGN, evaluaciones, matrices y E-COM. Investigación ofrece búsqueda de propiedad, transformación matricial polinómica de grado <=3 o combinación de hasta tres términos multivariables, además de investigación clásica. El objetivo es Stockfish en peones desde blancas. Las diferencias de variables blancas/negras preservan perspectiva, excepto x13 (ya diferencia) y x20 (fase común). K/U/E son opcionales y E=K+U es redundante.
+Se divide por partidas/estratos 70/15/15; se excluyen FEN compartidos entre conjuntos por cuatro primeros campos; no garantiza jugadores disjuntos. Los mates no se usan como centipeones artificiales. Búsqueda sobre muestras, métricas finales sobre conjuntos completos filtrados, sin usar test en la selección. Se informa cobertura. La complejidad inicial se mide por términos. Los modelos exportados requieren adaptador equivalente para OmegaZero; todavía no hay importador nativo en ese repositorio. No hay informe PDF específico ni simulaciones comparativas todavía.
+Los motores proceden de OmegaZero y conservan sus licencias.

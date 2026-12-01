@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "status": "pending",
+  "target": {
+    "gm": 700,
+    "master": 300
+  },
+  "engine": null,
+  "games": []
+}
