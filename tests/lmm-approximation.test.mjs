@@ -18,3 +18,29 @@ test('Classical methods preserve descriptive status and selected-game series',as
  const r=await classicMethods(game,METHODS.filter(m=>['linear','polynomial'].includes(m.id)),{researchMode:'direction',depth:2,iterations:1},async()=>{},()=>{});
  assert.equal(r.length,2);assert.ok(r.every(x=>x.status==='ok'&&x.descriptive.n===13&&x.series.length===15));
 });
+
+test('Positive-domain methods support signed evaluation via train-only translations',async()=>{
+ const rows=Array.from({length:24},(_,i)=>({gameId:'a',ply:i,y:i/8-2,x:[i-12]}));
+ for(const id of ['exponential','logarithmic','power']){
+ const b=await fitBasis(METHODS.find(m=>m.id===id),rows,0,{researchMode:'module',depth:1,iterations:2});assert.ok(b,id);
+ assert.ok(rows.every(r=>Number.isFinite(b.predict(r.x[0]))),id);
+ }
+});
+test('Every original method is attempted on a real official corpus game',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const root=new URL('../assets/lmm/chess/corpus/',import.meta.url),m=JSON.parse(await readFile(new URL('manifest.json',root),'utf8'));
+ const game=JSON.parse(await readFile(new URL('games/'+m.games[0].id+'.json',root),'utf8'));
+ const r=await classicMethods(game,METHODS,{researchMode:'direction',depth:1,iterations:2},async()=>{},()=>{});
+ assert.equal(r.length,47);assert.equal(new Set(r.map(x=>x.method)).size,47);assert.ok(r.filter(x=>x.status==='ok').length>=20);
+ console.log('REAL_LMM_METHODS',JSON.stringify({game:game.id,valid:r.filter(x=>x.status==='ok').length,invalid:r.filter(x=>x.status!=='ok').map(x=>x.method)}));
+});
+test('Worker integrates universal and descriptive approaches at depth one',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const root=new URL('../assets/lmm/chess/corpus/',import.meta.url),m=JSON.parse(await readFile(new URL('manifest.json',root),'utf8'));
+ const games=await Promise.all(m.games.filter(x=>x.group==='gm').slice(0,12).map(async g=>JSON.parse(await readFile(new URL('games/'+g.id+'.json',root),'utf8'))));
+ let result,error;globalThis.self={postMessage(d){if(d.type==='result')result=d.result;if(d.type==='error')error=d.message}};
+ try{await import('../assets/lmm/chess/lmm-approximation-worker.mjs');await self.onmessage({data:{type:'run',games,selectedGame:games[0],config:{researchMode:'direction',depth:1,line:'both',scope:'variables',perspective:'signed',maxVariables:2,methods:['linear'],iterations:1}}});
+ assert.ok(result,error);assert.equal(result.groups.length,1);assert.equal(result.classic.length,1);assert.ok(result.groups[0].methods[0].orders.some(o=>o.best?.metrics?.test?.n>0));assert.equal(result.config.depth,1);
+ console.log('REAL_LMM_UNIVERSAL',JSON.stringify({games:result.totalGames,combinations:result.tested,best:result.groups[0].methods[0].orders.map(o=>({k:o.k,keys:o.best?.keys,validation:o.best?.metrics?.validation?.shapeError,test:o.best?.metrics?.test?.shapeError}))}));
+ }finally{delete globalThis.self}
+});

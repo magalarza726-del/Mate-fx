@@ -30,10 +30,12 @@ export async function fitBasis(method,rows,j,config,checkpoint=async()=>{}){
  const datasets=[curvePoints(points)];
  if(direction)datasets.push(curvePoints(target.flatMap(r=>[[r.previous.x[j],-r.y/2],[r.x[j],r.y/2]])));
  let best=null;const opts=methodConfig({n:config.iterations,decimals:config.decimals??3,magnitude:9999,objective:'rmse',degree:2,knots:8,validation:0});
- for(let k=0;k<datasets.length;k++){const train=datasets[k];if(train.length<3)continue;
+ for(let k=0;k<datasets.length;k++){const original=datasets[k];if(original.length<3)continue;
+ const positiveX=['logarithmic','power','sqrt','bound_logarithmic','bound_power'].includes(method.id),positiveY=['exponential','power','envelope'].includes(method.id),minX=original[0][0],minY=Math.min(...original.map(p=>p[1]));
+ const inputShift=positiveX&&minX<=0?1-minX:0,outputShift=positiveY&&minY<=0?1-minY:0,train=original.map(([x,y])=>[x+inputShift,y+outputShift]);
  const rng=seeded((config.seed||28411)+j*37+k*13),session={};
  const budget=method.type==='direct'?1:config.iterations;
- for(let it=1;it<=budget;it++){try{const fit=evaluateMethod(method.id,train,train,opts,rng,it,session);if(!fit)continue;const raw=r=>evalSafe(fit.predictor,r.x[j]),s=direction?scaleFor(target,raw,true):1;if(!finite(s)||!s)continue;const metric=scoreTarget(target,r=>raw(r)*s,direction);if(metric.coverage>=.9&&Number.isFinite(metric.rmse)&&(!best||metric.rmse<best.score)){best={score:metric.rmse,latex:fit.latex,ztex:fit.ztex,complexity:fit.complexity,construction:k?'contrastes de extremos':'niveles',predict:x=>evalSafe(fit.predictor,x),scale:s};session.elite=fit}}catch{}
+ for(let it=1;it<=budget;it++){try{const fit=evaluateMethod(method.id,train,train,opts,rng,it,session);if(!fit)continue;const predictor=x=>{if(!finite(x))return NaN;const p=evalSafe(fit.predictor,x+inputShift);return finite(p)?p-outputShift:NaN},raw=r=>predictor(r.x[j]),s=direction?scaleFor(target,raw,true):1;if(!finite(s)||!s)continue;const metric=scoreTarget(target,r=>raw(r)*s,direction);if(metric.coverage>=.9&&Number.isFinite(metric.rmse)&&(!best||metric.rmse<best.score)){best={score:metric.rmse,latex:fit.latex,ztex:fit.ztex,complexity:fit.complexity,construction:k?'contrastes de extremos':'niveles',inputShift,outputShift,bounds:fit.bounds,predict:predictor,scale:s};session.elite=fit}}catch{}
  if(it%8===0)await checkpoint();
  }}
  return best;
@@ -48,7 +50,7 @@ export function fitAdditive(train,val,bases,indices,config){
 }
 export function fitPrepared(tr,va,scales,indices,config){return fitCombination(tr,va,indices,scales,config.researchMode)}
 export function makeModel(group,method,bases,indices,fit){
- const chosen=indices.map(i=>bases[i]),keys=chosen.map(b=>group.keys[b.index]),components=chosen.map((b,i)=>({key:keys[i],name:nameOf(keys[i]),definition:featureDescription(keys[i]),coefficient:fit.coeff[i+1],latex:b.basis.latex,ztex:b.basis.ztex,complexity:b.basis.complexity,construction:b.basis.construction}));
+ const chosen=indices.map(i=>bases[i]),keys=chosen.map(b=>group.keys[b.index]),components=chosen.map((b,i)=>({key:keys[i],name:nameOf(keys[i]),definition:featureDescription(keys[i]),coefficient:fit.coeff[i+1],latex:b.basis.latex,ztex:b.basis.ztex,complexity:b.basis.complexity,construction:b.basis.construction,inputShift:b.basis.inputShift,outputShift:b.basis.outputShift,bounds:b.basis.bounds}));
  const formula='F = '+[...(fit.coeff[0]?[String(fit.coeff[0])]:[]),...components.map((b,i)=>'('+b.coefficient+') g'+(i+1)+'('+b.key+')')].join(' + ');
  return {groupId:group.id,kind:group.kind,rule:group.rule,orientation:group.orientation,method:method.id,methodName:method.name,keys,names:keys.map(nameOf),components,formula,coeff:fit.coeff,validationRMSE:fit.validationRMSE,trainRMSE:fit.trainRMSE,validationCoverage:fit.validationCoverage,mentalCost:keys.reduce((s,k)=>s+mentalCost(k),0),complexity:components.reduce((s,c)=>s+(c.complexity||0),0)};
 }
@@ -59,6 +61,6 @@ export function evaluateAdditive(model,rows,bases,indices,config){
 export async function classicMethods(game,methods,config,checkpoint,progress){
  const rows=game.positions.filter(p=>Number.isFinite(p.cp)&&p.mate==null).map(p=>({gameId:game.id,ply:p.ply,y:p.cp/100,x:[p.ply]}));
  if(rows.length<3)throw Error('La partida no tiene suficientes evaluaciones numéricas.');
- const result=[];for(const method of methods){const b=await fitBasis(method,rows,0,config,checkpoint);if(b){const predict=r=>evalSafe(b.predict,r.ply)*b.scale,metric=scoreSeries(rows,predict,config.researchMode,config.depth);result.push({method:method.id,methodName:method.name,status:'ok',keys:['ply'],names:['Número de semijugada'],formula:'F = '+b.scale+' × g(t)',components:[{key:'ply',name:'Número de semijugada',coefficient:b.scale,latex:b.latex,ztex:b.ztex,construction:b.construction}],complexity:b.complexity,descriptive:metric,series:rows.map(r=>({ply:r.ply,stockfish:r.y,predicted:finite(predict(r))?predict(r):null}))})}else result.push({method:method.id,methodName:method.name,status:'Sin ajuste válido',keys:['ply'],names:['Número de semijugada']});progress(method.id);await checkpoint()}
+ const result=[];for(const method of methods){const b=await fitBasis(method,rows,0,config,checkpoint);if(b){const predict=r=>evalSafe(b.predict,r.ply)*b.scale,metric=scoreSeries(rows,predict,config.researchMode,config.depth);result.push({method:method.id,methodName:method.name,status:'ok',keys:['ply'],names:['Número de semijugada'],formula:'F = '+b.scale+' × g(t)',components:[{key:'ply',name:'Número de semijugada',coefficient:b.scale,latex:b.latex,ztex:b.ztex,construction:b.construction,inputShift:b.inputShift,outputShift:b.outputShift,bounds:b.bounds}],complexity:b.complexity,descriptive:metric,series:rows.map(r=>({ply:r.ply,stockfish:r.y,predicted:finite(predict(r))?predict(r):null}))})}else result.push({method:method.id,methodName:method.name,status:'Sin ajuste válido',keys:['ply'],names:['Número de semijugada']});progress(method.id);await checkpoint()}
  return result;
 }
