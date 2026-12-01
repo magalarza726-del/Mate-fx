@@ -33,17 +33,17 @@ export function replay(pgn,ply){
  return {board,counts};
 }
 export function depthRanking(board,history,rootMoves,model,maxDepth,budget=100000,options={}){
- if(!Number.isInteger(maxDepth)||maxDepth<1||maxDepth>5||!Number.isInteger(budget)||budget<1)throw Error('Invalid depth or budget');
+ if(!Number.isInteger(maxDepth)||maxDepth<1||maxDepth>(options.extended?7:5)||!Number.isInteger(budget)||budget<1)throw Error('Invalid depth or budget');
  if(typeof board._moves!=='function'||typeof board._makeMove!=='function'||typeof board._undoMove!=='function')throw Error('Unsupported chess.js version');
  const side=board.turn()==='w'?1:-1,initial=board.fen(),counts=new Map(history),all=sorted(board._moves()),rootMap=new Map(all.map(m=>[uci(m),m]));
- if(rootMap.size!==rootMoves.length||new Set(rootMoves).size!==rootMoves.length||rootMoves.some(m=>!rootMap.has(m)))throw Error('Root moves mismatch');
+ if(!rootMoves.length||(!options.allowSubset&&rootMap.size!==rootMoves.length)||new Set(rootMoves).size!==rootMoves.length||rootMoves.some(m=>!rootMap.has(m)))throw Error('Root moves mismatch');
  let nodes=0,leaves=0,cutoffs=0,qnodes=0,completed=[],attempts=[];
  const evaluate=options.evaluate||((b)=>staticValue(b,model)),qdepth=options.quiescence||0;
  const value=()=>{const v=evaluate(board);if(!Number.isFinite(v))throw Error('Nonfinite static score');return side*Math.max(-999,Math.min(999,v))};
  const push=m=>{board._makeMove(m);const k=key(board);counts.set(k,(counts.get(k)||0)+1);return k};
  const pop=k=>{const n=counts.get(k);if(n===1)counts.delete(k);else counts.set(k,n-1);board._undoMove()};
  function visit(d,alpha,beta,k,q=qdepth){
-  if(nodes>=budget)throw LIMIT;
+  if(nodes>=budget||(options.deadline!=null&&performance.now()>=options.deadline))throw LIMIT;
   nodes++;
   const ms=board._moves(),turn=board.turn()==='w'?1:-1;
   if(!ms.length){leaves++;return board.isCheck()?-turn*side*1e6:0}
