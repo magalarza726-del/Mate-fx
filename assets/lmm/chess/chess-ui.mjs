@@ -342,7 +342,7 @@ async function openSelectionResearch(initialDepth=2){
   if(h===2){out.append(node('h3','Frontera de Pareto · validación'),table(['Grupo','Método','Variables','Top1 val','Top3 val','Kendall val','Pérdida cp val','Coste mental','Complejidad','Top1 prueba'],data.pareto.map(e=>[e.group,e.methodName,e.keys.join(' + '),pct(e.validation.top1),pct(e.validation.top3),fmt(e.validation.kendall),fmt(e.validation.cpLoss),e.mentalCost,e.complexity,pct(e.test.top1)])));if(data.prior)out.append(node('h3','Función lineal previa: x13 − 0,43678 x9'),table(['Profundidad','Top 1','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],Object.entries(data.prior.test).map(([k,v])=>[k,...metric(v)])));}for(const b of data.best){const e=b.leaders[0];if(!e)continue;out.append(node('h3',e.group+' · '+e.k+' variable(s)'),node('pre',e.formula));for(const c of e.components)out.append(node('p',c.name+' · '+c.latex+' · desplazamientos '+c.inputShift+', '+c.outputShift))}
   const exports=node('div',undefined,'chess-controls');exports.append(button('JSON resultados',()=>download('LMM-seleccion-H'+h+'.json',data)),button('CSV ranking',()=>{const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';const rows=[['grupo','método','variables','ecuación','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Spearman','Kendall','pérdida cp','cobertura','componentes'],...data.leaders.map(e=>[e.group,e.methodName,e.keys.join('+'),e.formula,e.validation.top1,e.test.top1,e.test.top3,e.test.top5,e.test.spearman,e.test.kendall,e.test.cpLoss,e.test.coverage,JSON.stringify(e.components)])];download('LMM-seleccion-H'+h+'.csv',rows.map(r=>r.map(esc).join(';')).join('\n'))}));out.append(exports);
  }catch(e){status.textContent=e.message}};
- depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('E-COM 2.0 · investigación',()=>{dlg.close();openEcomV2()}),button('Laboratorio E-COM · precisión y esfuerzo',()=>{dlg.close();openEcomLab()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
+ depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('E-COM 2.0 · investigación',()=>{dlg.close();openEcomV2()}),button('Laboratorio E-COM · precisión y esfuerzo',()=>{dlg.close();openEcomLab()}),button('Mental Hybrid · matrices y E-COM',()=>{dlg.close();openMentalHybrid()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
 }
 
 function renderDepthStudy(data,h,out,status){
@@ -415,4 +415,40 @@ async function openEcomLab(){
  for(const [k,s] of Object.entries(d.tournament.standings))out.append(node('h3','Torneo · '+k),table(['COM','G','V','T','D','Sin resolver','Puntuación resuelta'],s.map(r=>[r.id,r.games,r.wins,r.draws,r.losses,r.unresolved,r.scoreResolved===null?'—':pct(r.scoreResolved)])));
  out.append(button('JSON completo',()=>download('LMM-E-COM-lab.json',d)));
  }catch(e){if(id===seq)status.textContent=e.message}};controls.append(button('Actualizar',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
+}
+
+async function openMentalHybrid(){
+ if(!active())return;
+ const dlg=dialog('lmm-mental-hybrid','LMM Mental Hybrid · matrices y E-COM'),body=section(dlg),controls=node('div',undefined,'chess-controls'),status=node('p','Consultando…'),out=node('section'),manual=node('section'),link=node('a','Simulaciones oficiales');
+ link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-mental-hybrid.yml';link.target='_blank';link.rel='noopener noreferrer';
+ const fen=node('textarea');fen.rows=2;fen.value=new Chess().fen();fen.placeholder='Pega la posición FEN';
+ const {BASE_PANEL,manualBreakdown}=await import('./mental-hybrid.mjs'),{MENTAL_MATRIX_CATALOG}=await import('./mental-matrix.mjs');
+ const catalog=new Map(MENTAL_MATRIX_CATALOG.map(x=>[x.id,x])),models=new Map(BASE_PANEL.map(m=>[m.id,m]));
+ const choice=select(BASE_PANEL.map(m=>[m.id,m.name]),'F2'),depth=select([['1','H1'],['2','H2'],['3','H3'],['4','H4']],'2'),mode=select([['direction','Dirección · ranking'],['module','Módulo · error calibrado']],'direction');
+ const evaluate=()=>{manual.replaceChildren();try{
+  const b=new Chess(fen.value.trim()),model=models.get(choice.value),r=manualBreakdown(b,model);
+  manual.append(node('h3','Evaluación estática · blancas menos negras'),node('p',model.formula+' = '+fmt(r.score)),table(['Variable','Blancas','Negras','Diferencia','Coeficiente','Aporte'],r.terms.map(t=>[t.key,t.white??'—',t.black??'—',fmt(t.difference),fmt(t.weight),fmt(t.contribution)])));
+  for(const t of r.terms.filter(t=>catalog.has(t.key))){manual.append(node('h4',catalog.get(t.key).name),node('p',catalog.get(t.key).description));for(const c of ['white','black'])manual.append(node('p',c==='white'?'Blancas':'Negras'),table(['Fila',...'abcdefgh'],r.matrix[c].layers[t.key].map((row,i)=>[8-i,...row])));}
+  manual.append(node('p','Enlaces de apoyo dirigidos (sin reyes): Blancas '+r.matrix.white.edges.map(x=>x.join('→')).join(', ')+'; Negras '+r.matrix.black.edges.map(x=>x.join('→')).join(', ')+'. Las matrices son ayudas visuales; solo suma los conteos. No son una garantía táctica.'));
+ }catch(e){manual.append(node('p',e.message))}};
+ body.replaceChildren(node('p','Prioridad mental: material y hasta cuatro términos adicionales, coeficientes pequeños, coste ordinal. Se conservan todos los métodos anteriores.'),label('FEN para cálculo manual',fen),label('Función',choice),button('Desglosar posición',evaluate),manual,label('Profundidad',depth),label('Objetivo',mode),controls,link,status,out);
+ if(!dlg.open)dlg.showModal();
+ let seq=0;const reload=async()=>{const id=++seq;out.replaceChildren();status.textContent='Consultando…';try{
+ const m=await loadIndex();let d=null;
+ for(const base of [root,remoteRoot])try{const r=await fetch(new URL('mental-hybrid-summary.json',base),{cache:'no-cache'});if(r.ok){const v=await r.json();if(v.schema==='lmm-mental-hybrid'&&v.corpusIdentity===corpusIdentity(m)){d=v;break}}}catch{}
+ if(id!==seq)return;
+ if(d){
+ for(const f of d.fit)for(const r of f.finalists)models.set(r.model.id,r.model);
+ const old=choice.value;choice.replaceChildren(...[...models.values()].map(m=>{const o=node('option',m.id+' · '+m.formula);o.value=m.id;return o}));choice.value=models.has(old)?old:'F2';
+ status.textContent='Resultados publicados';const h=Number(depth.value),f=d.fit.find(x=>x.h===h);
+ if(f){
+ const selected=new Set(Object.values(f.selections).map(x=>x[mode.value])),rows=f.finalists.filter(r=>selected.has(r.model.id)||r.model.family==='reference'||r.model.family==='control');
+ out.append(node('h3','H'+h+' · '+mode.value),table(['Modelo','Familia','Coste','Top1 val','Top1 prueba','Top1 externa','Pérdida externa cp','MAE externa cp','Fórmula'],rows.map(r=>[r.model.id,r.model.family,r.model.mentalCost,pct(r.validation.top1),pct(r.test.top1),pct(r.external.top1),fmt(r.external.cpLoss),fmt(r.external.magnitude.mae),r.model.formula])));
+ out.append(node('p','MAE: escala positiva ajustada en entrenamiento, solo alternativas con puntuación numérica. Pareto: '+f.pareto.join(', ')),node('h3','Ablación en validación'),table(['Modelo','Omitida','Top1 completo','Top1 sin término'],f.ablation.map(a=>[a.parent,a.omitted,pct(a.full.top1),pct(a.without.top1)])));
+ }else{const x=d.deep[h];out.append(node('p','H'+h+' · selección previa por validación H2; sin ajuste nuevo. Resultados operativos.'+ (mode.value==='module'?' Error calibrado de Módulo solo disponible H1/H2.':'')));for(const [k,p] of Object.entries(x))out.append(node('h3',k+' · '+p.n+' posiciones'),table(['Modelo','Top1','Top3','Pérdida cp','H completo','Nodos','ms'],p.results.map(r=>[r.model.id,pct(r.operational.top1),pct(r.operational.top3),fmt(r.operational.cpLoss),r.exactCount,r.nodes,r.ms])),node('p','Consenso ordinal: '+pct(p.consensus.top1)+' Top1. Exacto común sin quietud: '+p.commonExactN));}
+ out.append(button('Descargar JSON',()=>download('LMM-Mental-Hybrid.json',d)));
+ }else status.textContent='Simulación sin informe consolidado todavía; el desglose de referencias está disponible.';
+ out.append(node('h3','Catálogo mental de matrices y grafos'),table(['ID','Nombre','Cómo contar','Coste ordinal'],MENTAL_MATRIX_CATALOG.map(x=>[x.id,x.name,x.description,x.cost])));
+ }catch(e){if(id===seq)status.textContent=e.message}};
+ controls.append(button('Actualizar resultados',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));choice.onchange=evaluate;depth.onchange=reload;mode.onchange=reload;evaluate();await reload();
 }

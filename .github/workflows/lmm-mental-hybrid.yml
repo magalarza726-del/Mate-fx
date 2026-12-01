@@ -1,0 +1,167 @@
+name: LMM Mental Hybrid - matrices, grafos y fusión
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-mental-hybrid.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-mental-hybrid
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/mental-hybrid.test.mjs tests/ecom-lab.test.mjs tests/ecom-v2.test.mjs tests/depth-search.test.mjs
+  encode:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid/external
+      - run: node --max-old-space-size=4096 scripts/run-mental-hybrid.mjs encode ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-hybrid-encoded-${{ matrix.shard }}
+          path: work/mental-hybrid/encoded-*.json
+  fit:
+    needs: encode
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        depth: [1,2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid/external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-hybrid-encoded-*
+          merge-multiple: true
+          path: work/mental-hybrid
+      - run: node --max-old-space-size=6144 scripts/run-mental-hybrid.mjs fit ${{ matrix.depth }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-hybrid-fit-${{ matrix.depth }}
+          path: work/mental-hybrid/fit-*.json
+  deep:
+    needs: fit
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid/external
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-hybrid-fit-2
+          path: work/mental-hybrid
+      - run: node --max-old-space-size=4096 scripts/run-mental-hybrid.mjs deep ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-hybrid-deep-${{ matrix.shard }}
+          path: work/mental-hybrid/deep-*.json
+  publish:
+    needs: deep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-hybrid/external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-hybrid-fit-*
+          merge-multiple: true
+          path: work/mental-hybrid
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-hybrid-deep-*
+          merge-multiple: true
+          path: work/mental-hybrid
+      - run: node --max-old-space-size=4096 scripts/run-mental-hybrid.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-hybrid-results
+          path: |
+            assets/lmm/chess/corpus/mental-hybrid-summary.json
+            work/mental-hybrid/mental-hybrid-ranking.csv
+      - run: |
+          git config user.name "LMM Mental Hybrid"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-hybrid-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish mental matrix and hybrid experiments"
+          git pull --rebase origin main
+          git push origin main
