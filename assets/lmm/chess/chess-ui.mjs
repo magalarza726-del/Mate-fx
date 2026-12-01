@@ -1,16 +1,18 @@
 import {MASTER_GAMES} from './omega/data/masterGames.js';
-import {buildTimelineFromPgn,Chess,inspect,MATRIX_RULES,PROPERTIES,VARIABLES,MULTIVARIATE_PARAMETERS,normalizeConfig} from './research-core.mjs';
+import {buildTimelineFromPgn,Chess,inspect,MATRIX_RULES,PROPERTIES,VARIABLES,MULTIVARIATE_PARAMETERS,normalizeConfig,modelSeries} from './research-core.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const active=()=>window.__gmrActiveProject?.().kind==='chess';
 const project=()=>window.__gmrActiveProject?.().id||'chess';
 const root=new URL('./corpus/',import.meta.url);
-let index=null,selected=null,game=null,worker=null,last=null,epoch=0,loading=null,origin='pilot';
+let index=null,selected=null,game=null,worker=null,last=null,epoch=0,loading=null,origin='pilot',pilotScores=null,runGeneration=0;
 const cache=new Map();
+const evaluated=()=>origin==='pilot-evaluated'||origin==='local'||origin==='packaged';
 const pilot=MASTER_GAMES.map(g=>({id:g.id,white:g.white,black:g.black,event:g.event,date:g.date,result:g.result,eco:g.eco,group:'unknown',plies:g.plies,source:g.source,pgn:g.pgn}));
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('lmm-chess-corpus',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-async function stored(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction('data').objectStore('data').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-async function storeCorpus(value){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction('data','readwrite');t.objectStore('data').put(value,'corpus');t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
+async function stored(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction('data').objectStore('data').get(key);r.onsuccess=()=>{d.close();resolve(r.result)};r.onerror=()=>{d.close();reject(r.error)}})}
+async function storeValue(key,value){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction('data','readwrite');t.objectStore('data').put(value,key);t.oncomplete=()=>{d.close();resolve()};t.onerror=()=>{d.close();reject(t.error)}})}
+const storeCorpus=value=>storeValue('corpus',value);
 function validateGame(g,complete=true){
  if(!g?.id||!g.pgn||!Array.isArray(g.positions)||!g.positions.length)throw Error('Partida inválida');
  const replay=buildTimelineFromPgn(g.pgn,g.white+' vs '+g.black);
@@ -31,12 +33,18 @@ function validateManifest(m){if(!Array.isArray(m?.games)||!m.engine?.name||!Numb
 async function loadIndex(){
  if(index)return index;if(loading)return loading;
  loading=(async()=>{try{const local=await stored('corpus');if(local){validateManifest(local);origin='local';return index=local}}catch(e){console.warn(e)}
- try{const r=await fetch(new URL('manifest.json',root));if(r.ok){const raw=await r.json();if(raw.status==='pending')return index={games:pilot,engine:null};const m=validateManifest(raw);if(m.games.length){origin='packaged';return index=m}}}catch(e){console.warn(e)}
+ try{const r=await fetch(new URL('manifest.json',root));if(r.ok){const raw=await r.json();if(raw.status!=='pending'){const m=validateManifest(raw);if(m.games.length){origin='packaged';return index=m}}}}catch(e){console.warn(e)}
+ try{const r=await fetch(new URL('pilot-evaluated.json',root),{cache:'no-cache'});if(r.ok){const data=await r.json();
+ if(data.status!=='evaluated-pilot'||!data.engine?.name||data.engine.perspective!=='white'||!Number.isInteger(data.engine.nodes)||data.engine.nodes<=0||data.games?.length!==pilot.length)throw Error('Piloto inválido');
+ const scores=new Map(data.games.map(g=>[g.id,g.scores]));
+ if(scores.size!==pilot.length||!pilot.every(g=>scores.get(g.id)?.length===g.plies+1&&scores.get(g.id).every(r=>Array.isArray(r)&&(Number.isFinite(r[0])&&r[1]===null||r[0]===null&&Number.isInteger(r[1])))))throw Error('Piloto incompleto');
+ pilotScores=scores;origin='pilot-evaluated';return index={games:pilot,engine:data.engine,source:data.source};
+ }}catch(e){console.warn(e)}
  origin='pilot';return index={games:pilot,engine:null};})().finally(()=>loading=null);return loading;
 }
 async function loadGame(id){
  if(cache.has(id))return cache.get(id);const m=await loadIndex(),entry=m.games.find(g=>g.id===id);if(!entry)throw Error('Partida no encontrada');
- let data;if(origin==='pilot'){const timeline=buildTimelineFromPgn(entry.pgn,entry.white+' vs '+entry.black);data={...entry,positions:timeline.positions.map(p=>({...p,cp:null,mate:null}))}}
+ let data;if(origin==='pilot'||origin==='pilot-evaluated'){const timeline=buildTimelineFromPgn(entry.pgn,entry.white+' vs '+entry.black);const scores=pilotScores?.get(id);data={...entry,engine:m.engine,positions:timeline.positions.map((p,i)=>{const r=scores?.[i];return {...p,cp:r?.[0]??null,mate:r?.[1]??null,depth:r?.[2]??null,nodes:r?.[3]??null,winner:r?.[4]??null,terminal:r?.[5]??false}})}}
  else if(entry.positions)data=validateGame(entry);
  else{if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('ID inválido');const r=await fetch(new URL('games/'+id+'.json',root));if(!r.ok)throw Error('No se pudo cargar '+id);data=validateGame({...entry,...await r.json()})}
  if(origin!=='pilot'&&JSON.stringify(data.engine)!==JSON.stringify(m.engine))throw Error('Configuración de Stockfish no coincide: '+id);
@@ -64,7 +72,7 @@ function clearModels(){const c=window.__nPrimosCalculator;for(const e of c?.getE
 async function choose(id){const token=++epoch,pid=project();const next=await loadGame(id);if(token!==epoch||!active()||pid!==project())return;game=next;selected=id;localStorage.setItem('lmm:chess:selected:'+pid,id);plotGame()}
 async function startProject(){const m=await loadIndex();if(!active())return;const id=localStorage.getItem('lmm:chess:selected:'+project());await choose(m.games.some(g=>g.id===id)?id:m.games[0]?.id)}
 function summary(m){const gm=m.games.filter(g=>g.group==='gm').length,masters=m.games.filter(g=>g.group==='master').length;
- return origin==='pilot'?'Base piloto: 13 partidas reales de OmegaZero, sin evaluaciones ni títulos verificados. Objetivo 1.000 aún pendiente.':gm+'/700 GM · '+masters+'/300 IM/FM · '+m.engine.name+' · '+m.engine.nodes.toLocaleString()+' nodos por posición · perspectiva blanca'}
+ return origin==='pilot'?'Base piloto: 13 partidas reales de OmegaZero, sin evaluaciones publicadas. Objetivo 1.000 aún pendiente.':origin==='pilot-evaluated'?'Piloto experimental: 13 partidas reales · '+m.engine.name+' · '+m.engine.nodes.toLocaleString()+' nodos · no acredita cuotas GM/IM/FM. No usar para conclusiones definitivas.':gm+'/700 GM · '+masters+'/300 IM/FM · '+m.engine.name+' · '+m.engine.nodes.toLocaleString()+' nodos por posición · perspectiva blanca'}
 async function openData(){
  if(!active())return;const dlg=dialog('lmm-chess-data','Datos · Ajedrez'),body=section(dlg);body.replaceChildren(node('p','Cargando biblioteca…'));if(!dlg.open)dlg.showModal();
  try{const m=await loadIndex();if(!game)await startProject();if(!active())return;body.replaceChildren(node('p',summary(m),'chess-note'));
@@ -81,19 +89,21 @@ async function openData(){
  tabs.onchange=ply.onchange=rule.onchange=show;show()
  }
  choices.onchange=async()=>{try{await choose(choices.value);render()}catch(e){detail.replaceChildren(node('p',e.message))}};render();
- const imp=node('input');imp.type='file';imp.accept='.json,application/json';imp.onchange=async()=>{try{const m=validateManifest(JSON.parse(await imp.files[0].text()));for(const g of m.games){validateGame(g);if(JSON.stringify(g.engine)!==JSON.stringify(m.engine))throw Error('Motor no uniforme: '+g.id)}await storeCorpus(m);cache.clear();index=m;origin='local';game=null;selected=null;await startProject();await openData()}catch(e){alert('Importación rechazada: '+e.message)}};
+ const imp=node('input');imp.type='file';imp.accept='.json,application/json';imp.onchange=async()=>{try{const m=validateManifest(JSON.parse(await imp.files[0].text()));for(const g of m.games){validateGame(g);if(JSON.stringify(g.engine)!==JSON.stringify(m.engine))throw Error('Motor no uniforme: '+g.id)}await storeCorpus(m);cache.clear();pilotScores=null;index=m;origin='local';last=null;runGeneration++;if(worker){worker.terminate();worker=null}game=null;selected=null;await startProject();await openData()}catch(e){alert('Importación rechazada: '+e.message)}};
  body.append(node('h3','Importar corpus evaluado'),node('p','Archivo corpus.json generado con el preparador de LMM. Los datos se almacenan en IndexedDB, no en localStorage.'),imp);
  }catch(e){body.replaceChildren(node('p',e.message))}
 }
 function plotResult(result,key='prediction'){
- if(!active()||!game||result.gameId!==game.id)return;clearModels();const calc=window.__nPrimosCalculator;if(!calc)return;
- const list=(key==='prediction'?result.series:result.transformed)?.map(p=>[p.ply,key==='prediction'?p.predicted:p.properties?.[key]]).filter(p=>p.every(Number.isFinite))||[];
+ if(!active()||!game)return;clearModels();const calc=window.__nPrimosCalculator;if(!calc)return;
+ const projection=result.gameId===game.id?result:modelSeries(result.model,game);
+ const list=(key==='prediction'?projection.series:projection.transformed)?.map(p=>[p.ply,key==='prediction'?p.predicted:p.properties?.[key]]).filter(p=>p.every(Number.isFinite))||[];
  if(!list.length)return;const latex='('+ '['+list.map(p=>p[0]).join(',')+'],['+list.map(p=>Number(p[1].toPrecision(10))).join(',')+'])';
  calc.setExpression({id:'__lmm_chess_model_0',latex,secret:true,color:'#b44a3a',points:true,lines:false});
 }
 async function openResearch(){
  if(!active())return;const dlg=dialog('lmm-chess-research','Investigación · Ajedrez'),body=section(dlg);if(worker){if(!dlg.open)dlg.showModal();return}if(!dlg.open)dlg.showModal();body.replaceChildren();
- const m=await loadIndex();body.append(node('p',summary(m),'chess-note'));
+ const m=await loadIndex();if(!active())return;body.append(node('p',summary(m),'chess-note'));
+ if(!last){try{const saved=await stored('model:'+project()+':'+origin);if(saved&&JSON.stringify(saved.engine)===JSON.stringify(m.engine))last=saved}catch{}}
  const mode=select([['property','Propiedad matricial: f(p(A))'],['transform','Transformación de matriz: p(F(A))'],['variables','Variables ajedrecísticas · E-COM']],'property');
  const rule=select(MATRIX_RULES,'combined'),prop=select(PROPERTIES,'trace'),iterations=num(1000,1,10000),terms=num(3,1,3),decimals=num(3,0,6),magnitude=num(9999,1,999999),seed=num(28411,1,2147483647),objective=select(['mae','rmse'],'mae'),composition=select([['sum','Suma'],['product','Producto']],'sum');
  const generational=node('input');generational.type='checkbox';generational.checked=true;
@@ -102,30 +112,31 @@ async function openResearch(){
  const families=node('details');families.append(node('summary','Familias de funciones'));const famChecks=['linear','square','cube','log','sqrt','tanh','sin','exp'].map(k=>{const x=node('input');x.type='checkbox';x.value=k;x.checked=true;families.append(label(k,x));return x});body.append(families);
  const sync=()=>{rule.disabled=prop.disabled=mode.value==='variables';variables.hidden=mode.value!=='variables';families.hidden=composition.disabled=mode.value==='transform'};mode.onchange=sync;sync();
  const status=node('p','Listo'),prog=node('progress');prog.max=1;prog.value=0;const out=node('section'),actions=node('div',undefined,'chess-controls');body.append(actions,prog,status,out);
- let runToken=0;
+ let runToken=runGeneration;
  const classic=button('Investigación clásica (por semijugada)',()=>{dlg.close();window.__lmmTools?.openResearch?.()});
  const pause=button('Pausar',()=>{if(worker){const p=pause.textContent==='Pausar';worker.postMessage({type:p?'pause':'resume'});pause.textContent=p?'Reanudar':'Pausar'}});
- const stop=button('Detener',()=>{runToken++;if(worker){worker.terminate();worker=null}status.textContent='Detenido';start.disabled=origin==='pilot';pause.disabled=stop.disabled=true});
- const start=button('Buscar funciones',async()=>{const token=++runToken,pid=project(),gameId=selected;start.disabled=true;stop.disabled=false;status.textContent='Cargando partidas evaluadas…';out.replaceChildren();try{
- const games=[];for(let i=0;i<m.games.length;i+=8){const batch=await Promise.all(m.games.slice(i,i+8).map(g=>loadGame(g.id)));if(token!==runToken||!active()||pid!==project())return;games.push(...batch);status.textContent='Cargadas '+games.length+'/'+m.games.length+' partidas';}
+ const stop=button('Detener',()=>{runToken=++runGeneration;if(worker){worker.terminate();worker=null}status.textContent='Detenido';start.disabled=!evaluated();pause.disabled=stop.disabled=true});
+ const start=button('Buscar funciones',async()=>{const token=runToken=++runGeneration,pid=project(),gameId=selected;start.disabled=true;stop.disabled=false;status.textContent='Cargando partidas evaluadas…';out.replaceChildren();try{
+ const games=[];for(let i=0;i<m.games.length;i+=8){const batch=await Promise.all(m.games.slice(i,i+8).map(g=>loadGame(g.id)));if(token!==runToken||token!==runGeneration||!active()||pid!==project())return;games.push(...batch);status.textContent='Cargadas '+games.length+'/'+m.games.length+' partidas';}
  const config=normalizeConfig({mode:mode.value,rule:rule.value,property:prop.value,iterations:+iterations.value,terms:+terms.value,decimals:+decimals.value,magnitude:+magnitude.value,seed:+seed.value,objective:objective.value,composition:composition.value,generational:generational.checked,variables:varChecks.filter(x=>x.checked).map(x=>x.value),families:famChecks.filter(x=>x.checked).map(x=>x.value)});
  worker=new Worker(new URL('./research-worker.mjs',import.meta.url),{type:'module'});pause.disabled=false;pause.textContent='Pausar';prog.max=config.iterations;prog.value=0;
- worker.onmessage=({data:d})=>{if(token!==runToken||!active()||pid!==project())return;if(d.type==='progress'){prog.value=d.done;status.textContent=d.done+'/'+d.total+' · inválidas: '+d.invalid+(d.best?' · mejor '+config.objective+' validación: '+d.best.validation[config.objective].toFixed(4):'');return}
- if(d.type==='phase'){status.textContent=d.message;return}if(d.type==='result'){last={...d.result,gameId,engine:m.engine,source:m.source};status.textContent='Búsqueda terminada · evaluación en prueba independiente';renderResult(last,out)}else status.textContent=d.message||'Detenido';worker?.terminate();worker=null;start.disabled=false;pause.disabled=stop.disabled=true};
+ worker.onmessage=({data:d})=>{if(token!==runToken||token!==runGeneration||!active()||pid!==project())return;if(d.type==='progress'){prog.value=d.done;status.textContent=d.done+'/'+d.total+' · inválidas: '+d.invalid+(d.best?' · mejor '+config.objective+' validación: '+d.best.validation[config.objective].toFixed(4):'');return}
+ if(d.type==='phase'){status.textContent=d.message;return}if(d.type==='result'){last={...d.result,gameId,engine:m.engine,source:m.source,projectId:pid,origin};storeValue('model:'+pid+':'+origin,last).catch(console.warn);status.textContent='Búsqueda terminada · evaluación en prueba independiente';renderResult(last,out)}else status.textContent=d.message||'Detenido';worker?.terminate();worker=null;start.disabled=false;pause.disabled=stop.disabled=true};
  worker.onerror=e=>{status.textContent=e.message||'Error de worker';worker?.terminate();worker=null;start.disabled=false;pause.disabled=stop.disabled=true};
  worker.postMessage({type:'run',games,config,selectedId:gameId});
  }catch(e){status.textContent=e.message;start.disabled=false;pause.disabled=stop.disabled=true}});
- start.disabled=origin==='pilot'||m.games.length<3;pause.disabled=stop.disabled=true;classic.disabled=origin==='pilot';actions.append(classic,start,pause,stop);
- if(start.disabled)status.textContent='Importa o publica un corpus con evaluaciones reales para habilitar la búsqueda.';
+ start.disabled=!evaluated()||m.games.length<3;pause.disabled=stop.disabled=true;classic.disabled=!evaluated();actions.append(classic,start,pause,stop);
+ if(start.disabled)status.textContent='Se requieren evaluaciones reales. El piloto se habilita cuando se publique el archivo calculado por Stockfish.';
  if(last&&last.projectId===project())renderResult(last,out);
 }
 function renderResult(result,out){
  result.projectId=project();out.replaceChildren(node('h3','Mejor función'),node('pre',result.formula),node('p','Complejidad: '+result.model.terms.length+' términos · '+(result.elapsedMs/1000).toFixed(1)+' s · búsqueda sobre muestras, métricas finales sobre conjuntos completos.'));
  const keys=['mae','rmse','max','r2','pearson','spearman','sign','coverage'];out.append(table(['Conjunto','Partidas','Posiciones',...keys],['train','validation','test'].map(k=>[k,result.groups[k].length,result[k]?.n,...keys.map(x=>Number.isFinite(result[k]?.[x])?result[k][x].toFixed(4):null)])));
+ if(result.baselines){out.append(node('h3','Modelos de referencia · conjunto de prueba'),table(['Modelo','MAE','RMSE','R²'],Object.entries(result.baselines.test||{}).map(([k,v])=>[k,...['mae','rmse','r2'].map(x=>Number.isFinite(v?.[x])?v[x].toFixed(4):null)])))}
  const a=node('div',undefined,'chess-controls');a.append(button('Mostrar aproximación',()=>plotResult(result)),button('Exportar modelo y métricas JSON',()=>download('lmm-chess-model.json',result)),button('Exportar informe Markdown',()=>download('lmm-chess-report.md','# LMM · Investigación de ajedrez\n\n'+result.formula+'\n\nMotor: '+result.engine.name+'; nodos: '+result.engine.nodes+'\n\n'+['train','validation','test'].map(k=>k+': '+JSON.stringify(result[k])).join('\n\n')+'\n\nConfiguración: '+JSON.stringify(result.config)+'\n\nParticiones: '+JSON.stringify(result.groups))));
- if(result.transformed?.length){const p=select(PROPERTIES,result.model.property);a.append(label('Otra propiedad de la misma F(A)',p),button('Graficar propiedad',()=>plotResult(result,p.value)),button('Exportar propiedades',()=>download('lmm-transform-properties.json',result.transformed)))}
+ if(result.model.mode==='transform'){const p=select(PROPERTIES,result.model.property);a.append(label('Otra propiedad de la misma F(A)',p),button('Graficar propiedad',()=>plotResult(result,p.value)),button('Exportar propiedades',()=>download('lmm-transform-properties.json',modelSeries(result.model,game).transformed)))}
  out.append(a);
 }
 window.__lmmChess={openData,openResearch};
-window.addEventListener('gmr:project-switched',()=>{epoch++;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
+window.addEventListener('gmr:project-switched',()=>{epoch++;runGeneration++;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
 if(active())startProject().catch(console.error);

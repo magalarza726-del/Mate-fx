@@ -156,7 +156,7 @@ export function normalizeConfig(c={}){
 /** Métricas de referencia: constante 0, media de entrenamiento y material simple. */
 export function baselines(train,rows){
  const avg=mean(train.map(r=>r.y));return {zero:metrics(rows,()=>0,true),trainMean:metrics(rows,()=>avg,true),
- material:metrics(rows,r=>chessVariables(r.fen,false).x13,true)};
+ material:metrics(rows,r=>{const weights={p:1,n:3,b:3.25,r:5,q:9,k:0};return new Chess(r.fen).board().flat().filter(Boolean).reduce((s,p)=>s+(p.color==='w'?1:-1)*weights[p.type],0)},true)};
 }
 export function modelSeries(model,game){
  const rows=prepare(game.positions.map(p=>({...p,y:Number.isFinite(p.cp)?p.cp/100:null})),model.mode==='variables'?{...model,variables:model.terms.map(t=>t.key)}:model);
