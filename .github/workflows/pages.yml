@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - name: Pruebas de regresión, reportes y validez física
-        run: node --test tests/investigation-core.test.mjs tests/investigation-pdf.test.mjs tests/investigation-quality.test.mjs tests/investigation-v2.test.mjs tests/lmm-unification.test.mjs tests/example-catalog.test.mjs tests/chess-research.test.mjs tests/mental-sweep.test.mjs tests/lmm-approximation.test.mjs tests/selection-ranking.test.mjs tests/selection-h2.test.mjs tests/depth-search.test.mjs
+        run: node --test tests/investigation-core.test.mjs tests/investigation-pdf.test.mjs tests/investigation-quality.test.mjs tests/investigation-v2.test.mjs tests/lmm-unification.test.mjs tests/example-catalog.test.mjs tests/chess-research.test.mjs tests/mental-sweep.test.mjs tests/lmm-approximation.test.mjs tests/selection-ranking.test.mjs tests/selection-h2.test.mjs tests/depth-search.test.mjs tests/wide-search.test.mjs
       - name: Validar sintaxis del preparador de corpus
         run: python -m py_compile scripts/build_chess_corpus.py scripts/selection_h1.py scripts/selection_h2.py
       - name: Verificar archivos publicados desde raíz

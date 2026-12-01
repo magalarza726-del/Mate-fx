@@ -15,7 +15,7 @@ export function staticValue(board,model){
   return model.kind==='frobenius'?Math.sqrt(w)-Math.sqrt(b):w-b;
  }
  const w=evaluateParameters(board,'w'),b=evaluateParameters(board,'b');
- return model.keys.reduce((s,k,i)=>s+model.coeff[i]*(k==='x13'||k==='x20'?w[k]:w[k]-b[k]),0);
+ return model.keys.reduce((s,k,i)=>s+model.coeff[i]*(k==='frobeniusMaterial'?staticValue(board,{kind:'frobenius'}):k==='x13'||k==='x20'?w[k]:w[k]-b[k]),0);
 }
 const square=i=>'abcdefgh'[i&7]+(8-(i>>4));
 const uci=m=>square(m.from)+square(m.to)+(m.promotion||'');

@@ -342,7 +342,7 @@ async function openSelectionResearch(initialDepth=2){
   if(h===2){out.append(node('h3','Frontera de Pareto · validación'),table(['Grupo','Método','Variables','Top1 val','Top3 val','Kendall val','Pérdida cp val','Coste mental','Complejidad','Top1 prueba'],data.pareto.map(e=>[e.group,e.methodName,e.keys.join(' + '),pct(e.validation.top1),pct(e.validation.top3),fmt(e.validation.kendall),fmt(e.validation.cpLoss),e.mentalCost,e.complexity,pct(e.test.top1)])));if(data.prior)out.append(node('h3','Función lineal previa: x13 − 0,43678 x9'),table(['Profundidad','Top 1','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],Object.entries(data.prior.test).map(([k,v])=>[k,...metric(v)])));}for(const b of data.best){const e=b.leaders[0];if(!e)continue;out.append(node('h3',e.group+' · '+e.k+' variable(s)'),node('pre',e.formula));for(const c of e.components)out.append(node('p',c.name+' · '+c.latex+' · desplazamientos '+c.inputShift+', '+c.outputShift))}
   const exports=node('div',undefined,'chess-controls');exports.append(button('JSON resultados',()=>download('LMM-seleccion-H'+h+'.json',data)),button('CSV ranking',()=>{const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';const rows=[['grupo','método','variables','ecuación','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Spearman','Kendall','pérdida cp','cobertura','componentes'],...data.leaders.map(e=>[e.group,e.methodName,e.keys.join('+'),e.formula,e.validation.top1,e.test.top1,e.test.top3,e.test.top5,e.test.spearman,e.test.kendall,e.test.cpLoss,e.test.coverage,JSON.stringify(e.components)])];download('LMM-seleccion-H'+h+'.csv',rows.map(r=>r.map(esc).join(';')).join('\n'))}));out.append(exports);
  }catch(e){status.textContent=e.message}};
- depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
+ depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
 }
 
 function renderDepthStudy(data,h,out,status){
@@ -355,4 +355,28 @@ function renderDepthStudy(data,h,out,status){
  for(const m of data.config.panel)out.append(node('p',m.name+' · '+m.formula));
  out.append(button('JSON H'+h,()=>download('LMM-depth-H'+h+'.json',data)));
  const compareLink=node('a','Comparación H1–H5 completa (JSON)');compareLink.href=new URL('selection-depth-comparison.json',root).href;compareLink.target='_blank';compareLink.rel='noopener noreferrer';out.append(compareLink);
+}
+
+async function openWideStudy(){
+ if(!active())return;
+ const dlg=dialog('lmm-chess-wide','Investigación H1–H4 · 1 a 7 variables'),body=section(dlg),status=node('p','Cargando…'),out=node('section'),actions=node('div',undefined,'chess-controls');
+ const h=select([['1','H1'],['2','H2'],['3','H3'],['4','H4']],'4'),link=node('a','Ejecución oficial de las funciones ampliadas');
+ link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-wide-study.yml';link.target='_blank';link.rel='noopener noreferrer';
+ body.replaceChildren(node('p','Comparación de funciones lineales de 1–7 variables E-COM y Frobenius, seleccionadas mediante búsqueda progresiva. Se preservan los seis evaluadores previos.'),label('Profundidad',h),actions,link,status,out);
+ if(!dlg.open)dlg.showModal();
+ let token=0;const reload=async()=>{const id=++token;out.replaceChildren();status.textContent='Consultando…';try{
+  const m=await loadIndex();let d=null;for(const base of [root,remoteRoot])try{const r=await fetch(new URL('selection-wide-h1-h4.json',base),{cache:'no-cache'});if(r.ok){const v=await r.json();if(v.schema==='lmm-wide-study'&&v.config.maxVariables===7&&v.corpusIdentity===corpusIdentity(m)){d=v;break}}}catch{}
+  if(id!==token)return;
+  if(!d){status.textContent='Todavía no hay informe publicado. Consulta la ejecución oficial.';return}
+  const l=d.levels[h.value],fmtRow=r=>[r.model.name,r.model.keys?.length||1,r.model.formula,pct(r.validation.fallbackMetrics.top1),pct(r.test.fallbackMetrics.top1),pct(r.test.fallbackMetrics.top3),pct(r.test.fallbackMetrics.top5),fmt(r.test.fallbackMetrics.kendall),fmt(r.test.fallbackMetrics.cpLoss),pct(r.test.exactRate)];
+  status.textContent='Publicado · '+d.training.reduce((s,t)=>s+t.tested,0)+' combinaciones examinadas · '+d.panel.length+' evaluadores';
+  const columns=['Evaluador','N','Función','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Kendall','Pérdida cp','Profundidad completa'];
+  out.append(node('h3','Mejor función por número de variables (elegida en validación)'),table(columns,l.bestBySize.filter(x=>x.winner).map(x=>fmtRow(x.winner))));
+  out.append(node('h3','Todos los evaluadores (ordenados por validación)'),table(columns,l.all.map(fmtRow)));
+  out.append(node('h3','Top 1 operativo H1–H4'),table(['Modelo','H1','H2','H3','H4'],d.panel.map(m=>[m.name,...[1,2,3,4].map(n=>pct(d.levels[n].all.find(r=>r.model.id===m.id).test.fallbackMetrics.top1))])));
+  out.append(node('p','Diferencia Top 1 entre los mejores ampliado y previo, seleccionados en validación: '+fmt(l.top1Difference.estimate*100)+' puntos porcentuales. Intervalo bootstrap descriptivo: '+l.top1Difference.interval95.map(v=>fmt(v*100)).join(' a ')+'.'));
+  out.append(node('p','Comparación exacta común: '+l.paired.n+' posiciones. Pareto (validación): '+l.pareto.join(', ')));
+  out.append(button('JSON resultados',()=>download('LMM-H1-H4-7-variables.json',d)));
+ }catch(e){if(id===token)status.textContent=e.message}};
+ h.onchange=reload;actions.append(button('Actualizar resultados',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
 }
