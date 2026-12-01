@@ -44,3 +44,28 @@ export async function exportMentalPdf(r){
  txt('4. Reproducibilidad',13,true);txt('Semilla fija de partición: 28411. Alternativa mental: menor coste dentro del 5% del mejor error de validación del grupo. El CSV adjunto a la descarga del programa contiene todas las combinaciones, incluidas las descartadas. La prueba no debe emplearse para volver a seleccionar funciones.');
  for(let i=1;i<=p.getNumberOfPages();i++){p.setPage(i);p.setFontSize(8);p.setTextColor(105);p.text('LMM | '+i+' / '+p.getNumberOfPages(),195,290,{align:'right'})}p.save('LMM-barrido-'+(d?'direccion-h'+(r.config?.depth||1):'modulo')+'.pdf')
 }
+
+export async function exportApproxPdf(r,linear=null,methodFilter=null){
+ const PDF=await ctor(),p=new PDF({unit:'mm',format:'a4'});let y=23;
+ const head=()=>{p.setFillColor(22,44,64);p.rect(0,0,210,14,'F');p.setTextColor(255);p.setFontSize(9);p.text('LMM / INVESTIGACION AJEDRECISTICA',14,9);p.setTextColor(30,45,60)};head();
+ const space=h=>{if(y+h>278){p.addPage();head();y=23}};
+ const txt=(s,size=10,bold=false)=>{p.setFont('helvetica',bold?'bold':'normal');p.setFontSize(size);for(const line of p.splitTextToSize(ascii(s).replaceAll('×','*'),182)){space(5);p.text(line,14,y);y+=5}y+=2};
+ const fmt=v=>Number.isFinite(v)?v.toFixed(5):'N/A',pct=v=>Number.isFinite(v)?(100*v).toFixed(2)+'%':'N/A';
+ const config=(r||linear).config,d=config.researchMode==='direction',mode=d?'Dirección':'Módulo';
+ txt('Investigación de Stockfish · '+mode,17,true);txt(d?'Horizonte: '+(config.depth||1)+' semijugada(s).':'Objetivo: valores originales con signo.');txt('Fuente: '+(r||linear).source+' | Motor: '+(r||linear).engine?.name+' | Nodos: '+(r||linear).engine?.nodes);
+ txt('Las funciones universales reciben solo información de la posición evaluada. En Dirección se compara F(t)-F(t-h) con S(t)-S(t-h). No se predice ni se busca una respuesta futura. La evaluación por semijugada es descriptiva.');
+ if(linear){txt('1. Barrido lineal exhaustivo',13,true);txt(linear.totalGames+' partidas | '+linear.tested+' combinaciones | '+linear.valid+' válidas');for(const g of linear.groups){for(const o of g.orders){const e=o.leaders[0];if(e)txt(g.id+' / '+o.k+' variables: '+e.formula+' | '+e.names.join(', ')+' | validación: '+fmt(d?e.validationShapeError:e.validationRMSE)+' | prueba: '+fmt(d?e.metrics?.test?.shapeError:e.metrics?.test?.rmse),9)}}}
+ if(r){
+ txt('2. Métodos de aproximación LMM',13,true);txt('Métodos seleccionados: '+r.methods.length+' | combinaciones: '+r.tested+' | partidas de corpus: '+r.totalGames+' | partida de curva: '+r.gameId);
+ txt('Adaptación aditiva: F=b+sum(c_i*g_i(x_i)). Las funciones base se ajustan sobre datos de entrenamiento agrupados (hasta 128 puntos por curva), con nivel y, en Dirección, contrastes de extremos. Se evalúan las variables individuales; combinaciones de 2-4 entre las seis mejores por método y construcción. Los finalistas se seleccionan en validación; la prueba se calcula después. La curva de partida es un ajuste descriptivo sobre los mismos datos.');
+ if(r.counts)for(const [k,v] of Object.entries(r.counts))txt(k+' | posiciones '+v.positions+' | objetivos '+v.targets+' | RMSE referencia 0 '+fmt(r.baseline[k]));
+ for(const g of r.groups){const methods=g.methods.filter(m=>!methodFilter||m.method===methodFilter);if(!methods.length)continue;txt('Construcción: '+g.id,12,true);
+ for(const m of methods){txt(m.methodName+' | variables sin ajuste: '+(m.failedFeatures.join(', ')||'ninguna')+' | combinaciones '+m.tested,10,true);for(const o of m.orders){const e=o.best;if(!e){txt(o.k+' variables: sin modelo válido',9);continue}txt(o.k+' variables: '+e.formula,10,true);
+ for(const b of e.components)txt(b.key+' = '+b.name+'; '+b.definition+' | g(x): '+b.latex+(b.ztex?' | '+b.ztex:'')+' | coeficiente '+b.coefficient,9);
+ txt('RMSE val.: '+fmt(e.validationRMSE)+' | error forma val.: '+fmt(e.metrics?.validation?.shapeError)+' | RMSE prueba: '+fmt(e.metrics?.test?.rmse)+' | MAE prueba: '+fmt(e.metrics?.test?.mae)+' | error forma prueba: '+fmt(e.metrics?.test?.shapeError)+' | coseno: '+fmt(e.metrics?.test?.cosine)+' | cobertura: '+pct(e.metrics?.test?.coverage)+' | complejidad de bases: '+e.complexity,9)}}}
+ if(r.classic.length){txt('3. Ajuste descriptivo de la partida',13,true);for(const e of r.classic.filter(e=>!methodFilter||e.method===methodFilter)){txt(e.methodName+' | '+e.status,10,true);if(e.status==='ok'){txt(e.formula+' | '+e.components[0].latex+(e.components[0].ztex?' | '+e.components[0].ztex:''),9);txt('RMSE '+fmt(e.descriptive.rmse)+' | MAE '+fmt(e.descriptive.mae)+' | error forma '+fmt(e.descriptive.shapeError)+' | cobertura '+pct(e.descriptive.coverage),9)}}}
+ txt('4. Reproducibilidad',13,true);txt(JSON.stringify(r.config),9);if(r.partitions)for(const [k,ids] of Object.entries(r.partitions))txt(k+': '+ids.join(', '),8);
+ }
+ txt('Interpretación: menor error es mejor. Error de forma 1 equivale a cambios nulos. No se deben comparar directamente resultados descriptivos con resultados de prueba universal.');
+ for(let i=1;i<=p.getNumberOfPages();i++){p.setPage(i);p.setFontSize(8);p.setTextColor(105);p.text('LMM | '+i+' / '+p.getNumberOfPages(),195,290,{align:'right'})}p.save('LMM-'+(methodFilter||'investigacion-conjunta')+'-'+(d?'direccion-h'+(config.depth||1):'modulo')+'.pdf')
+}
