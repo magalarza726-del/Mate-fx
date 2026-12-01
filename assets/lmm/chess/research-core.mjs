@@ -92,7 +92,7 @@ function correlation(a,b){const x=mean(a),y=mean(b);let c=0,d=0,e=0;for(let i=0;
 export function metrics(rows,predict,extended=false){
  if(!rows.length)return null;
  const y=[],p=[];let ae=0,se=0,max=0,sign=0;
- for(const r of rows){const v=predict(r);if(!Number.isFinite(v)||Math.abs(v)>1e12)continue;const e=Math.abs(r.y-v);ae+=e;se+=e*e;max=Math.max(max,e);sign+=Number(Math.sign(r.y)===Math.sign(v));y.push(r.y);p.push(v)}
+ for(const r of rows){let v;try{v=predict(r)}catch{continue}if(!Number.isFinite(v)||Math.abs(v)>1e12)continue;const e=Math.abs(r.y-v);ae+=e;se+=e*e;max=Math.max(max,e);sign+=Number(Math.sign(r.y)===Math.sign(v));y.push(r.y);p.push(v)}
  if(!y.length)return null;const avg=mean(y),sst=y.reduce((s,v)=>s+(v-avg)**2,0);
  return {n:y.length,total:rows.length,coverage:y.length/rows.length,mae:ae/y.length,rmse:Math.sqrt(se/y.length),max,r2:sst?1-se/sst:null,sign:sign/y.length,...(extended?{pearson:correlation(y,p),spearman:correlation(ranks(y),ranks(p))}:{})};
 }

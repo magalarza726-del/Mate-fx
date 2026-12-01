@@ -76,7 +76,7 @@
   let renamingProjectId = null;
   window.__gmrPrimeValues = count => allPrimes.slice(0, Math.min(MAX_PRIMES, Math.max(0, Number(count) || 0))); 
 
-  window.__gmrActiveProject=()=>({id:currentProject?.id||'sin-proyecto',name:currentProject?.name||'Investigación',hasPrimes:Boolean(currentProject?.hasPrimes)});
+  window.__gmrActiveProject=()=>({id:currentProject?.id||'sin-proyecto',name:currentProject?.name||'Investigación',hasPrimes:Boolean(currentProject?.hasPrimes),kind:currentProject?.kind||'general'});
   init();
 
   function init() {
@@ -149,6 +149,7 @@
     window.addEventListener('resize', () => calculator.resize());
     window.addEventListener('gmr:dataset-imported', event => {
       if (!currentProject || !event.detail || event.detail.lab !== 'prime') return;
+      if(currentProject.kind==='chess')return;
       currentProject.dataset = event.detail.dataset;
       scheduleSave();
     });
@@ -224,7 +225,7 @@
     else { clearPrimeExpressions(); els.primeCountInput.value = '0'; els.primeCountSlider.value = '0'; }
     setTableOpen(Boolean(project.showTable) && Boolean(project.hasPrimes), {save:false});
     document.body.dataset.primeProject = project.hasPrimes ? 'example' : 'blank';
-    window.dispatchEvent(new CustomEvent('gmr:project-switched', {detail:{lab:'prime',dataset:project.dataset || null}}));
+    window.dispatchEvent(new CustomEvent('gmr:project-switched', {detail:{lab:'prime',dataset:project.dataset || null,kind:project.kind||'general',projectId:project.id}}));
   }
 
   function clearPrimeExpressions() {
@@ -473,14 +474,15 @@
       list.replaceChildren();
       const groups=[['primes','Números primos',[{id:EXAMPLE_ID,title:'Primeros 10 000 números primos',rows:10000}]],
        ['prob','Tablas de probabilidades',catalog.filter(e=>e.group==='prob')],
-       ['termo','Tablas termodinámicas · SI',catalog.filter(e=>e.group==='termo')]];
+       ['termo','Tablas termodinámicas · SI',catalog.filter(e=>e.group==='termo')],
+       ['chess','Ajedrez',[{id:'chess-1000',title:'1.000 partidas magistrales · Stockfish',rows:1000}]]];
       for(const [key,title,items] of groups){
         const section=document.createElement('details');section.open=true;
         const summary=document.createElement('summary');summary.textContent=title+' ('+items.length+')';section.append(summary);
         for(const entry of items){
           const button=document.createElement('button');button.type='button';button.className='lmm-example-item';
           const label=document.createElement('strong');label.textContent=entry.title;
-          const meta=document.createElement('small');meta.textContent=entry.rows+' filas'+(entry.columns?' · '+entry.columns+' columnas · PDF pág. '+entry.pages.join(', '):'');
+          const meta=document.createElement('small');meta.textContent=(key==='chess'?'Objetivo: 700 GM / 300 IM o FM · consultar estado de la base':entry.rows+' filas')+(entry.columns?' · '+entry.columns+' columnas · PDF pág. '+entry.pages.join(', '):'');
           button.append(label,meta);section.append(button);
           button.onclick=async()=>{
             list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Abriendo '+entry.title+'…';
@@ -488,6 +490,7 @@
               const id=key==='primes'?EXAMPLE_ID:'ejemplo-'+entry.id;
               let project=store.projects.find(p=>p.id===id);
               const fresh=!project;
+              if(!project&&key==='chess'){project={...makeProject(entry.title),id,kind:'chess'};store.projects.push(project);}
               if(!project){
                 const response=await fetch(new URL('../examples/catalog/'+entry.id+'.json',import.meta.url));
                 if(!response.ok)throw Error('No se pudo cargar la tabla');
@@ -497,7 +500,8 @@
                 store.projects.push(project);
               }
               switchProject(id);dialog.close();
-              if(key!=='primes'&&fresh)window.dispatchEvent(new Event('lmm:example-opened'));
+              if(key==='chess')window.__lmmChess?.openData();
+              else if(key!=='primes'&&fresh)window.dispatchEvent(new Event('lmm:example-opened'));
             }catch(e){status.textContent=e.message}
             finally{list.querySelectorAll('button').forEach(b=>b.disabled=false)}
           };
@@ -518,7 +522,7 @@
           <div class="project-card${active}" data-id="${escapeAttr(project.id)}">
             <div class="project-main" data-action="open">
               <div class="project-name">${escapeHtml(project.name)}</div>
-              <div class="project-meta">${project.hasPrimes ? (project.primeCount || 0).toLocaleString('es-EC')+' primos' : (project.dataset ? 'Datos importados' : 'En blanco')} · ${formatDate(project.updatedAt)}</div>
+              <div class="project-meta">${project.hasPrimes ? (project.primeCount || 0).toLocaleString('es-EC')+' primos' : (project.kind==='chess'?'Ajedrez · Stockfish':project.dataset ? 'Datos importados' : 'En blanco')} · ${formatDate(project.updatedAt)}</div>
             </div>
             <div class="project-actions">
               <button class="mini-btn" title="Renombrar" aria-label="Renombrar proyecto" data-action="rename">✎</button>
@@ -694,7 +698,8 @@
       name: String(p.name || 'Sin título').slice(0, 80),
       primeCount: p.hasPrimes === false ? 0 : clampPrimeCount(p.primeCount || 25),
       hasPrimes: p.hasPrimes === undefined ? Boolean(p.primeCount && p.primeCount > 0) : Boolean(p.hasPrimes),
-      dataset: p.dataset && Array.isArray(p.dataset.rows) ? p.dataset : null,
+      kind: p.kind==='chess'?'chess':'general',
+      dataset: p.kind==='chess'?null:(p.dataset && Array.isArray(p.dataset.rows) ? p.dataset : null),
       showTable: Boolean(p.showTable),
       state: p.state || null,
       updatedAt: Number(p.updatedAt) || Date.now()

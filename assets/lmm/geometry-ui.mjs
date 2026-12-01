@@ -234,6 +234,10 @@ function setup(){
   const button=event.target.closest('[data-lmm-quick]');if(!button)return;
   const v=button.dataset.lmmQuick,tools=window.__lmmTools;
   if(v==='view'){showPanel(!panelOpen);return}
+  if(window.__gmrActiveProject?.().kind==='chess'&&window.__lmmChess){
+   if(v==='research'){window.__lmmChess.openResearch();return}
+   if(v==='data'){window.__lmmChess.openData();return}
+  }
   if(v==='research')tools?.openResearch?.();
   if(v==='analysis')tools?.openAnalysis?.();
   if(v==='data')tools?.openData?.();

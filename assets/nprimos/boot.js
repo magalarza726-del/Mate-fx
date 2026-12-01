@@ -18,5 +18,6 @@ else{
    await import('../lmm/geometry-ui.mjs');
    // Las herramientas antiguas permanecen en el repositorio, pero sus botones se integran en Investigación y Análisis.
    await import('./investigation-ui-v2.js');
+   await import('../lmm/chess/chess-ui.mjs');
  }catch(error){await offline(error)}
 }

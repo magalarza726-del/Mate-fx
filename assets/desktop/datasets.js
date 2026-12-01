@@ -78,6 +78,11 @@ if (['mate','prime'].includes(document.body.dataset.gmrLab)) {
     if (options.notify !== false) window.dispatchEvent(new CustomEvent('gmr:dataset-imported',{detail:{lab,dataset:data}}));
   }
   window.addEventListener('lmm:example-opened',()=>{if(dataset?.source){fit();status('Tabla de ejemplo: '+dataset.source+' · pág. '+dataset.pages.join(', ')+(dataset.note?' · '+dataset.note:''));}});
+  window.addEventListener('lmm:chess-dataset',e=>{
+    if(lab!=='prime'||window.__gmrActiveProject?.().kind!=='chess')return;
+    if(!e.detail?.dataset){resetDataset();return}
+    $('ds-lines').value='0';populate(e.detail.dataset,{notify:false});fit();
+  });
   function resetDataset() {
     removePlots();
     lastCalculator=null;dataset=null;points=[];
