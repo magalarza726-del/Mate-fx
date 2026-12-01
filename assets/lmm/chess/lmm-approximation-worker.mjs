@@ -5,10 +5,10 @@ async function checkpoint(){await sleep(0);while(paused&&!stopped)await sleep(80
 self.onmessage=async({data:d})=>{
  if(d.type==='pause'){paused=true;return}if(d.type==='resume'){paused=false;return}if(d.type==='stop'){stopped=true;return}if(d.type!=='run'||running)return;
  running=true;paused=stopped=false;try{
- const c={...d.config,researchMode:d.config.researchMode==='direction'?'direction':'module',depth:d.config.researchMode==='direction'?normalizeDepth(d.config.depth):1,iterations:Math.max(1,Math.min(100,Math.trunc(d.config.iterations)||8)),maxVariables:Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),shortlist:6};
+ const c={...d.config,researchMode:d.config.researchMode==='direction'?'direction':'module',depth:d.config.researchMode==='direction'?normalizeDepth(d.config.depth):1,iterations:Math.max(1,Math.min(100,Math.trunc(d.config.iterations)||8)),maxVariables:Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),shortlist:d.config.exhaustive?23:6};
  const methods=METHODS.filter(m=>c.methods.includes(m.id));if(!methods.length)throw Error('Selecciona al menos un método');
  const result={schema:'lmm-chess-approximations',version:1,config:c,methods:methods.map(m=>({id:m.id,name:m.name})),groups:[],classic:[],totalGames:d.games.length,gameId:d.selectedGame?.id,createdAt:new Date().toISOString(),tested:0};
- const groups=c.line==='classic'?[]:groupsFor(c.scope,c.perspective);
+ const groups=c.line==='classic'?[]:groupsFor(c.scope,c.perspective).filter(g=>!c.groupId||g.id===c.groupId);
  const total=methods.length*(groups.length+(c.line==='universal'?0:1));let done=0;const progress=message=>self.postMessage({type:'phase',message,done,total});
  if(c.line!=='universal'){if(!d.selectedGame)throw Error('Selecciona una partida');result.classic=await classicMethods(d.selectedGame,methods,c,checkpoint,id=>{done++;progress('Curva de partida · '+id)});}
  if(groups.length){
@@ -23,13 +23,15 @@ self.onmessage=async({data:d})=>{
  for(let j=0;j<g.keys.length;j++){const basis=await fitBasis(method,levels.train,j,c,checkpoint);if(basis)bases.push({index:j,basis});else failed.push(g.keys[j]);await checkpoint()}
  const m={method:method.id,methodName:method.name,failedFeatures:failed,univariate:[],orders:[],tested:0};
  if(bases.length){const train=projectBasis(levels.train,bases),val=projectBasis(levels.validation,bases);
- // All single features. Multi-feature search is explicitly restricted to six best singles.
- const ranked=[];for(let i=0;i<bases.length;i++){const a=basisTarget(train.map(r=>({...r,x:[r.x[i]]})),c),b=basisTarget(val.map(r=>({...r,x:[r.x[i]]})),c),sc=trainingScales(a,1),fit=fitPrepared(statistics(a,sc),statistics(b,sc),sc,[0],c);m.tested++;if(fit.status==='ok'){const model=makeModel(g,method,bases,[i],fit);ranked.push({i,model});m.univariate.push(model)}else m.univariate.push({keys:[g.keys[bases[i].index]],status:fit.status});await checkpoint()}
- ranked.sort((a,b)=>a.model.validationRMSE-b.model.validationRMSE);const leaders=[];
- if(ranked.length){leaders.push({model:ranked[0].model,indices:[ranked[0].i]});m.orders.push({k:1,tested:bases.length,best:ranked[0].model});}
- const short=ranked.slice(0,c.shortlist).map(r=>r.i);m.shortlist=short.map(i=>g.keys[bases[i].index]);
- if(short.length>=2){const a=basisTarget(train.map(r=>({...r,x:short.map(i=>r.x[i])})),c),b=basisTarget(val.map(r=>({...r,x:short.map(i=>r.x[i])})),c),sc=trainingScales(a,short.length),ts=statistics(a,sc),vs=statistics(b,sc);
- for(let k=2;k<=Math.min(c.maxVariables,short.length);k++){let best=null,count=0;for(const ix of combinations(short.length,k)){const indices=ix.map(i=>short[i]),keys=indices.map(i=>g.keys[bases[i].index]);count++;m.tested++;if(redundant(keys))continue;const fit=fitPrepared(ts,vs,sc,ix,c);if(fit.status==='ok'){const model=makeModel(g,method,bases,indices,fit);if(!best||model.validationRMSE<best.model.validationRMSE)best={model,indices}}}m.orders.push({k,tested:count,best:best?.model??null});if(best)leaders.push(best);await checkpoint()}}
+ // Compute full sufficient statistics once per method, including missing-feature masks.
+ const a=basisTarget(train,c),b=basisTarget(val,c),sc=trainingScales(a,bases.length),ts=statistics(a,sc),vs=statistics(b,sc);
+ const ranked=[],leaders=[];let singleValid=0;
+ for(let i=0;i<bases.length;i++){const fit=fitPrepared(ts,vs,sc,[i],c);m.tested++;if(fit.status==='ok'){const model=makeModel(g,method,bases,[i],fit);ranked.push({i,model});m.univariate.push(model);singleValid++}else m.univariate.push({keys:[g.keys[bases[i].index]],status:fit.status});}
+ ranked.sort((a,b)=>a.model.validationRMSE-b.model.validationRMSE);
+ if(ranked.length)leaders.push({model:ranked[0].model,indices:[ranked[0].i]});
+ m.orders.push({k:1,tested:bases.length,valid:singleValid,best:ranked[0]?.model??null});
+ const short=c.exhaustive?bases.map((_,i)=>i):ranked.slice(0,c.shortlist).map(r=>r.i);m.shortlist=short.map(i=>g.keys[bases[i].index]);
+ for(let k=2;k<=Math.min(c.maxVariables,short.length);k++){let best=null,count=0,valid=0;for(const ix of combinations(short.length,k)){const indices=ix.map(i=>short[i]),keys=indices.map(i=>g.keys[bases[i].index]);count++;m.tested++;if(redundant(keys))continue;const fit=fitPrepared(ts,vs,sc,indices,c);if(fit.status==='ok'){valid++;if(!best||fit.validationRMSE<best.model.validationRMSE)best={model:makeModel(g,method,bases,indices,fit),indices}}}m.orders.push({k,tested:count,valid,best:best?.model??null});if(best)leaders.push(best);await checkpoint()}
  // Holdout evaluation only after selection of winners for each method/order.
  if(leaders.length){const test=projectBasis(levels.test,bases);for(const {model,indices} of leaders){model.metrics={train:evaluateAdditive(model,train,bases,indices,c),validation:evaluateAdditive(model,val,bases,indices,c),test:evaluateAdditive(model,test,bases,indices,c)};if(d.selectedGame){model.series=d.selectedGame.positions.map((p,pi)=>{let v=model.coeff[0];try{const x=selectedFeatures[pi];for(let i=0;i<indices.length;i++){const b=bases[indices[i]],q=b.basis.predict(x[g.keys[b.index]]);if(!Number.isFinite(q)){v=NaN;break}v+=model.coeff[i+1]*q}}catch{v=NaN}return {ply:p.ply,stockfish:p.mate==null&&Number.isFinite(p.cp)?p.cp/100:null,predicted:Number.isFinite(v)?v:null}})}}}
  }result.tested+=m.tested;group.methods.push(m);done++;progress(g.id+' · '+method.name+' terminado');await checkpoint();
