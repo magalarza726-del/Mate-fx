@@ -113,15 +113,33 @@ const bases={linear:x=>x,square:x=>x*x,cube:x=>x*x*x,log:x=>Math.sign(x)*Math.lo
 const rnd=(r,a)=>a[Math.floor(r()*a.length)];
 const round=(v,d)=>Number(v.toFixed(d));
 function solve(A,b){const n=b.length,m=A.map((r,i)=>[...r,b[i]]);for(let i=0;i<n;i++){let k=i;for(let j=i+1;j<n;j++)if(Math.abs(m[j][i])>Math.abs(m[k][i]))k=j;[m[i],m[k]]=[m[k],m[i]];const d=m[i][i];if(Math.abs(d)<1e-12)return null;for(let j=i;j<=n;j++)m[i][j]/=d;for(let k=0;k<n;k++)if(k!==i){const q=m[k][i];for(let j=i;j<=n;j++)m[k][j]-=q*m[i][j]}}return m.map(r=>r[n])}
-function fit(rows,features,config){
- const vals=rows.map(r=>[r.y,features(r)]);if(vals.some(r=>!r[1].every(Number.isFinite)))return null;
+// Coefficient estimation uses the same loss family as the search objective.
+// MAE uses bounded IRLS (an approximation to least absolute deviations).
+export function fitCoefficients(rows,features,config){
+ const vals=rows.map(r=>[r.y,features(r)]);if(vals.some(r=>!Number.isFinite(r[0])||!r[1].every(Number.isFinite)))return null;
  const n=vals[0]?.[1].length;if(!n||vals.length<=n)return null;
- const A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
- for(const [y,x] of vals)for(let i=0;i<n;i++){b[i]+=x[i]*y;for(let j=0;j<n;j++)A[i][j]+=x[i]*x[j]}
- for(let i=0;i<n;i++)A[i][i]+=1e-7;
- const coeff=solve(A,b);if(!coeff)return null;
- const c=coeff.map(v=>round(v,config.decimals));return c.every(v=>Number.isFinite(v)&&Math.abs(v)<=config.magnitude)?c:null;
+ const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+ const solveWeighted=weights=>{
+  const A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
+  for(let k=0;k<vals.length;k++){const [y,x]=vals[k],w=weights?weights[k]:1;for(let i=0;i<n;i++){b[i]+=w*x[i]*y;for(let j=0;j<n;j++)A[i][j]+=w*x[i]*x[j]}}
+  for(let i=0;i<n;i++)A[i][i]+=1e-7;
+  return solve(A,b);
+ };
+ let coeff=solveWeighted(null);if(!coeff)return null;
+ const loss=q=>vals.reduce((s,[y,x])=>s+Math.abs(y-dot(q,x)),0)/vals.length;
+ if(config.objective==='mae'){
+  let best=coeff,bestLoss=loss(coeff);
+  for(let i=0;i<12;i++){
+   const eps=Math.max(1e-5,.05*Math.pow(.5,i));
+   const weights=vals.map(([y,x])=>1/Math.max(eps,Math.abs(y-dot(coeff,x))));
+   const next=solveWeighted(weights);if(!next||next.some(v=>!Number.isFinite(v)))break;
+   const l=loss(next);if(l<bestLoss){best=next;bestLoss=l}
+   const change=Math.max(...next.map((v,j)=>Math.abs(v-coeff[j])));coeff=next;if(change<1e-8)break;
+  }coeff=best;
+ }
+ const q=coeff.map(v=>round(v,config.decimals));return q.every(v=>Number.isFinite(v)&&Math.abs(v)<=config.magnitude)?q:null;
 }
+const fit=fitCoefficients;
 function transformed(A,terms){let B=matrixScale(identityMatrix(8),0);for(const t of terms)B=matrixAdd(B,matrixScale(t.power===0?identityMatrix(8):matrixPower(A,t.power),t.coef));return B}
 function scalarTerm(r,t){const x=r.features?.[t.key];if(!Number.isFinite(x))return NaN;return bases[t.kind](x/t.scale)}
 export function predict(model,r){
@@ -162,7 +180,7 @@ export function normalizeConfig(c={}){
 
 /** Métricas de referencia: constante 0, media de entrenamiento y material simple. */
 export function baselines(train,rows){
- const avg=mean(train.map(r=>r.y));return {zero:metrics(rows,()=>0,true),trainMean:metrics(rows,()=>avg,true),
+ const avg=mean(train.map(r=>r.y)),sorted=train.map(r=>r.y).sort((a,b)=>a-b),mid=Math.floor(sorted.length/2),med=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;return {zero:metrics(rows,()=>0,true),trainMean:metrics(rows,()=>avg,true),trainMedian:metrics(rows,()=>med,true),
  material:metrics(rows,r=>{const weights={p:1,n:3,b:3.25,r:5,q:9,k:0};return new Chess(r.fen).board().flat().filter(Boolean).reduce((s,p)=>s+(p.color==='w'?1:-1)*weights[p.type],0)},true)};
 }
 export function modelSeries(model,game){
@@ -186,3 +204,11 @@ export function chooseModelMove(chess,input){const m=validateModel(input),side=c
  for(const move of moves){chess.move({from:move.from,to:move.to,promotion:move.promotion});let score;try{score=chess.isCheckmate()?(side==='w'?1e14:-1e14):chess.isDraw()?0:evaluateModelFen(m,chess.fen())}catch{score=null}finally{chess.undo()}
  if(score===null)continue;const utility=side==='w'?score:-score;if(!best||utility>best.utility)best={from:move.from,to:move.to,promotion:move.promotion,san:move.san,score,utility}}
  if(!best&&moves.length)throw Error('Ninguna jugada legal recibió evaluación válida');return best}
+
+/** Macro metrics weight complete games equally, not individual positions. */
+export function gameMetrics(rows,predictor){
+ const groups=new Map();for(const row of rows){if(!groups.has(row.gameId))groups.set(row.gameId,[]);groups.get(row.gameId).push(row)}
+ const games=[...groups].map(([id,rs])=>({id,...metrics(rs,predictor,true)}));
+ const valid=games.filter(g=>Number.isFinite(g.mae));
+ return {games:games.length,coveredGames:valid.length,macroMAE:valid.length?mean(valid.map(g=>g.mae)):null,macroRMSE:valid.length?mean(valid.map(g=>g.rmse)):null,worstGameMAE:valid.length?Math.max(...valid.map(g=>g.mae)):null,details:games};
+}

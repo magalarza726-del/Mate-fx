@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries,matrixPair,modelSeries,evaluateModelFen,chooseModelMove} from '../assets/lmm/chess/research-core.mjs';
+import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries,matrixPair,modelSeries,evaluateModelFen,chooseModelMove,fitCoefficients,gameMetrics} from '../assets/lmm/chess/research-core.mjs';
 import {MASTER_GAMES} from '../assets/lmm/chess/omega/data/masterGames.js';
 test('Pilot contains real legal PGNs without fabricated scores',()=>{
  assert.equal(MASTER_GAMES.length,13);
@@ -59,4 +59,14 @@ test('Custom weights and portable model, legal move selection',()=>{
  const model={mode:'variables',terms:[{key:'x13',kind:'linear',scale:1}],coeff:[0,1],composition:'sum'};
  assert.equal(evaluateModelFen(model,f.fen()),0);const move=chooseModelMove(f,model);assert.ok(move);assert.equal(f.history().length,0);assert.ok(f.move(move.san));
  assert.throws(()=>matrices(f.fen(),'custom',null,{material:0}));assert.throws(()=>evaluateModelFen({...model,coeff:[0,Infinity]},f.fen()));
+});
+
+test('MAE robust fitting reduces absolute error on an outlier-contaminated sample',()=>{
+ const rows=Array.from({length:21},(_,i)=>({y:i===20?100:2,gameId:'a'}));
+ const feature=()=>[1],mae=fitCoefficients(rows,feature,{objective:'mae',decimals:6,magnitude:9999}),ls=fitCoefficients(rows,feature,{objective:'rmse',decimals:6,magnitude:9999});
+ assert.ok(Math.abs(mae[0]-2)<.001);assert.ok(metrics(rows,()=>mae[0]).mae<metrics(rows,()=>ls[0]).mae);
+});
+test('Macro MAE weights games equally even when lengths differ',()=>{
+ const rows=[{gameId:'a',y:4},...Array.from({length:9},()=>({gameId:'b',y:0}))];
+ const v=gameMetrics(rows,()=>0);assert.equal(v.macroMAE,2);assert.equal(v.worstGameMAE,4);assert.equal(metrics(rows,()=>0).mae,.4);
 });
