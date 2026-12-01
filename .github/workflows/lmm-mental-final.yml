@@ -1,0 +1,445 @@
+name: LMM - cierre científico cálculo mental
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-mental-final.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-mental-final
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - run: node --test tests/mental-final.test.mjs tests/mental-selective.test.mjs tests/f11-match.test.mjs tests/mental-hybrid.test.mjs
+      - run: python -m py_compile scripts/mental_final_fresh.py scripts/run-mental-final-elo.py
+      - run: node --check scripts/run-mental-final.mjs && node --check assets/lmm/chess/chess-ui.mjs
+  old:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final/external
+      - run: node --max-old-space-size=4096 scripts/run-mental-final.mjs run ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-old-${{ matrix.shard }}
+          path: |
+            work/mental-final/old-*.json
+  select:
+    needs: old
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final/external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-final-old-*
+          merge-multiple: true
+          path: work/mental-final
+      - run: node --max-old-space-size=6144 scripts/run-mental-final.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-selection
+          path: |
+            assets/lmm/chess/corpus/mental-final-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-old-metrics
+          path: |
+            work/mental-final/old-position-metrics.json
+      - run: |
+          git config user.name "LMM Final Research"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-final-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Freeze final mental study panel and validation report"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin main && exit 0
+            sleep $((attempt*2))
+          done
+          exit 1
+  collect:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final-fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final-prior
+      - run: python scripts/mental_final_fresh.py collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-fresh-games
+          path: |
+            work/mental-final-fresh/games/
+            work/mental-final-fresh/manifest.json
+            work/mental-final-fresh/selection.json
+  label:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-fresh-games
+          path: work/mental-final-fresh
+      - run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/mental_final_fresh.py evaluate --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-fresh-label-${{ matrix.shard }}
+          path: |
+            work/mental-final-fresh/shard-*.json
+  label_merge:
+    needs: label
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-fresh-games
+          path: work/mental-final-fresh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-final-fresh-label-*
+          merge-multiple: true
+          path: work/mental-final-fresh
+      - run: python scripts/mental_final_fresh.py merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-fresh-labelled
+          path: |
+            work/mental-final-fresh/games/
+            work/mental-final-fresh/manifest.json
+            work/mental-final-fresh/dataset.json
+  fresh:
+    needs: [select,label_merge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-fresh-labelled
+          path: work/mental-final-fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final/external
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-selection
+          path: assets/lmm/chess/corpus
+      - run: node scripts/run-mental-final.mjs fresh ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-fresh-metrics-${{ matrix.shard }}
+          path: |
+            work/mental-final/fresh-*.json
+  fresh_publish:
+    needs: fresh
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-fresh-labelled
+          path: work/mental-final-fresh
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-final/external
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-selection
+          path: assets/lmm/chess/corpus
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-final-fresh-metrics-*
+          merge-multiple: true
+          path: work/mental-final
+      - run: node scripts/run-mental-final.mjs fresh-merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-fresh-results
+          path: |
+            assets/lmm/chess/corpus/mental-final-fresh-summary.json
+            work/mental-final/fresh-position-metrics.json
+      - run: |
+          git config user.name "LMM Final Research"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-final-fresh-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish locked independent final holdout"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin main && exit 0
+            sleep $((attempt*2))
+          done
+          exit 1
+  prepare_tournament:
+    needs: select
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-selection
+          path: assets/lmm/chess/corpus
+      - run: python scripts/run-mental-final-elo.py prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-tournament-plan
+          path: |
+            work/mental-final-elo/plan.json
+  anchor:
+    needs: prepare_tournament
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-tournament-plan
+          path: work/mental-final-elo
+      - run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/run-mental-final-elo.py anchor --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mental-final-anchor-${{ matrix.shard }}
+          path: |
+            work/mental-final-elo/anchor-*.json
+  direct:
+    needs: prepare_tournament
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-tournament-plan
+          path: work/mental-final-elo
+      - run: python scripts/run-mental-final-elo.py direct --shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mental-final-direct-${{ matrix.shard }}
+          path: |
+            work/mental-final-elo/direct-*.json
+  anchor_publish:
+    needs: anchor
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-tournament-plan
+          path: work/mental-final-elo
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-final-anchor-*
+          merge-multiple: true
+          path: work/mental-final-elo
+      - run: python scripts/run-mental-final-elo.py merge-anchor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-anchor-results
+          path: |
+            assets/lmm/chess/corpus/mental-final-elo-summary.json
+            work/mental-final-elo/anchor-games.json
+      - run: |
+          git config user.name "LMM Final Research"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-final-elo-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish final 4480-game anchor tournament"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin main && exit 0
+            sleep $((attempt*2))
+          done
+          exit 1
+  direct_publish:
+    needs: direct
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-final-tournament-plan
+          path: work/mental-final-elo
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-final-direct-*
+          merge-multiple: true
+          path: work/mental-final-elo
+      - run: python scripts/run-mental-final-elo.py merge-direct
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-final-direct-results
+          path: |
+            assets/lmm/chess/corpus/mental-final-direct-summary.json
+            work/mental-final-elo/direct-games.json
+      - run: |
+          git config user.name "LMM Final Research"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-final-direct-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish final equal-effort direct matches"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin main && exit 0
+            sleep $((attempt*2))
+          done
+          exit 1
+
