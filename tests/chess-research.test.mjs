@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries} from '../assets/lmm/chess/research-core.mjs';
+import {Chess,buildTimelineFromPgn,matrices,property,MATRIX_RULES,PROPERTIES,chessVariables,splitGames,partitionPositions,prepare,normalizeConfig,candidate,predict,metrics,seeded,transformedSeries,matrixPair,modelSeries} from '../assets/lmm/chess/research-core.mjs';
 import {MASTER_GAMES} from '../assets/lmm/chess/omega/data/masterGames.js';
 test('Pilot contains real legal PGNs without fabricated scores',()=>{
  assert.equal(MASTER_GAMES.length,13);
@@ -37,4 +37,18 @@ test('Fixed split independent of search seed, selected families honored and E re
  assert.equal(c.splitSeed,28411);assert.deepEqual(c.variables,['K','U','x13']);
  const rows=Array.from({length:12},(_,i)=>({y:i*i,features:{K:i,U:i,x13:i}}));
  const m=candidate(rows,c,seeded(),0,null);assert.equal(m.terms[0].kind,'square');
+});
+
+test('Each signed matrix is exactly white minus black; difference mode stays finite',()=>{
+ const chess=new Chess();for(const san of ['e4','c5','Nf3','d6','d4','cxd4','Nxd4'])chess.move(san);
+ for(const rule of MATRIX_RULES){const p=matrixPair(chess.fen(),rule),a=matrices(chess.fen(),rule);for(let i=0;i<8;i++)for(let j=0;j<8;j++)assert.ok(Math.abs(a[i][j]-(p.white[i][j]-p.black[i][j]))<1e-10,rule)}
+ const c=normalizeConfig({mode:'property',rule:'material',property:'frobenius',orientation:'difference'});
+ const r=prepare([{fen:chess.fen(),y:1}],c)[0];assert.ok(Number.isFinite(r.features.frobenius));
+});
+test('Published pilot: real-score provenance, complete replay lengths, mates distinguished',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const d=JSON.parse(await readFile(new URL('../assets/lmm/chess/corpus/pilot-evaluated.json',import.meta.url),'utf8'));
+ assert.equal(d.engine.nodes,12000);assert.equal(d.engine.perspective,'white');
+ assert.equal(d.games.reduce((a,g)=>a+g.scores.length,0),981);
+ for(const g of MASTER_GAMES){const p=d.games.find(x=>x.id===g.id);assert.equal(p.scores.length,g.plies+1);assert.ok(p.scores.every(r=>Number.isFinite(r[0])&&r[1]===null||r[0]===null&&Number.isInteger(r[1])))}
 });

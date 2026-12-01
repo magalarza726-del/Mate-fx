@@ -10,14 +10,15 @@ const V={p:1,n:3,b:3.25,r:5,q:9,k:4}, files='abcdefgh';
 const zero=()=>Array.from({length:8},()=>Array(8).fill(0));
 const pos=s=>[8-Number(s[1]),files.indexOf(s[0])];
 const add=(m,s,v)=>{const [r,c]=pos(s);if(r>=0&&r<8&&c>=0&&c<8)m[r][c]+=v};
-export function matrices(fen,rule='combined'){
+export function matrices(fen,rule='combined',side=null){
  if(!MATRIX_RULES.includes(rule))throw Error('Regla matricial desconocida');
- if(['material','control','combined'].includes(rule)){const built=buildPositionMatrix(fen);return built[rule==='combined'?'matrix':rule]}
+ if(['material','control','combined'].includes(rule)){const built=buildPositionMatrix(fen,side?{color:side}:{});const A=built[rule==='combined'?'matrix':rule];return side==='b'?matrixScale(A,-1):A}
  const chess=new Chess(fen),m=zero(),pieces=chess.board().flat().filter(Boolean);
- if(rule==='kingDistance'){for(const p of pieces){const k=pieces.find(q=>q.type==='k'&&q.color!==p.color);const [r,c]=pos(p.square),[a,b]=pos(k.square);add(m,p.square,(p.color==='w'?1:-1)*Math.max(Math.abs(r-a),Math.abs(c-b)));}return m}
+ if(rule==='kingDistance'){for(const p of pieces){if(side&&p.color!==side)continue;const k=pieces.find(q=>q.type==='k'&&q.color!==p.color);const [r,c]=pos(p.square),[a,b]=pos(k.square);add(m,p.square,(side||p.color==='w'?1:-1)*Math.max(Math.abs(r-a),Math.abs(c-b)));}return m}
  const dirs={n:[[1,2],[1,-2],[-1,2],[-1,-2],[2,1],[2,-1],[-2,1],[-2,-1]],b:[[1,1],[1,-1],[-1,1],[-1,-1]],r:[[1,0],[-1,0],[0,1],[0,-1]]};dirs.q=[...dirs.b,...dirs.r];dirs.k=dirs.q;
  for(const p of pieces){
-  const sign=p.color==='w'?1:-1,[r,c]=pos(p.square),d=p.color==='w'?-1:1;
+  if(side&&p.color!==side)continue;
+  const sign=side||p.color==='w'?1:-1,[r,c]=pos(p.square),d=p.color==='w'?-1:1;
   if(rule==='kingMobility'&&p.type!=='k')continue;
   if(rule==='kingMobility'||rule==='mobility'){
    // Legal for side to move; the other side uses a hypothetical turn, with en passant cleared.
@@ -61,6 +62,9 @@ export function chessVariables(fen,energy=false){
 }
 export function allProperties(matrix){const a=algebraicProperties(matrix);return Object.fromEntries(PROPERTIES.map(k=>[k,/^sigma[1-8]$/.test(k)?a.singularValues[Number(k.slice(5))-1]:a[k]]))}
 export function inspect(fen,rule){const matrix=matrices(fen,rule);return {matrix,properties:allProperties(matrix),variables:chessVariables(fen,true)}}
+export function matrixPair(fen,rule){return {white:matrices(fen,rule,'w'),black:matrices(fen,rule,'b')}}
+function differenceProperties(w,b){const x=allProperties(w),y=allProperties(b);return Object.fromEntries(PROPERTIES.map(k=>[k,x[k]-y[k]]))}
+function rowProperty(row,model,terms=null){const transform=A=>terms?transformed(A,terms):A;if(row.pair)return property(transform(row.pair.white),model.property)-property(transform(row.pair.black),model.property);return row.matrix?property(transform(row.matrix),model.property):NaN}
 export function seeded(seed=28411){let a=seed>>>0;return()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
 export const SPLIT_SEED=28411;
 export function splitGames(games,seed=SPLIT_SEED){
@@ -99,7 +103,8 @@ export function prepare(rows,config){
  const energy=config.variables?.some(k=>['K','U','E'].includes(k));
  return rows.map(r=>{try{
   if(config.mode==='variables')return {...r,features:chessVariables(r.fen,energy)};
-  const matrix=matrices(r.fen,config.rule);return config.mode==='property'?{...r,features:{[config.property]:property(matrix,config.property)}}:{...r,matrix};
+  const base=config.orientation==='difference'?{pair:matrixPair(r.fen,config.rule)}:{matrix:matrices(r.fen,config.rule)};
+  return config.mode==='property'?{...r,features:{[config.property]:rowProperty(base,config)}}:{...r,...base};
  }catch{return r}});
 }
 const bases={linear:x=>x,square:x=>x*x,cube:x=>x*x*x,log:x=>Math.sign(x)*Math.log1p(Math.abs(x)),sqrt:x=>Math.sign(x)*Math.sqrt(Math.abs(x)),tanh:x=>Math.tanh(x),sin:x=>Math.sin(x),exp:x=>Math.exp(Math.max(-20,Math.min(20,x)))};
@@ -118,7 +123,7 @@ function fit(rows,features,config){
 function transformed(A,terms){let B=matrixScale(identityMatrix(8),0);for(const t of terms)B=matrixAdd(B,matrixScale(t.power===0?identityMatrix(8):matrixPower(A,t.power),t.coef));return B}
 function scalarTerm(r,t){const x=r.features?.[t.key];if(!Number.isFinite(x))return NaN;return bases[t.kind](x/t.scale)}
 export function predict(model,r){
- if(model.mode==='transform'){if(!r.matrix)return NaN;return model.coeff[0]+model.coeff[1]*property(transformed(r.matrix,model.terms),model.property)/model.scale}
+ if(model.mode==='transform')return model.coeff[0]+model.coeff[1]*rowProperty(r,model,model.terms)/model.scale;
  const features=model.terms.map(t=>scalarTerm(r,t));if(model.composition==='product')return model.coeff[0]+model.coeff[1]*features.reduce((a,b)=>a*b,1);
  return model.coeff[0]+features.reduce((a,b,i)=>a+model.coeff[i+1]*b,0);
 }
@@ -128,29 +133,29 @@ export function candidate(train,config,rng,iteration,elite){
   const powers=[...new Set(Array.from({length:1+Math.floor(rng()*config.terms)},()=>Math.floor(rng()*4)))];
   const terms=iteration===0?[{power:1,coef:1}]:config.generational&&elite&&rng()<.5?elite.terms.map(t=>({...t,coef:round(t.coef*(.7+.6*rng()),dec)})):powers.map(power=>({power,coef:round((rng()*4-2)||1,dec)}));
   if(!terms.some(t=>t.coef&&t.power))return null;
-  const v=train.map(r=>r.matrix?property(transformed(r.matrix,terms),config.property):NaN);if(v.some(x=>!Number.isFinite(x)))return null;
+  const v=train.map(r=>rowProperty(r,config,terms));if(v.some(x=>!Number.isFinite(x)))return null;
   const scale=Math.max(1,...v.map(Math.abs)),map=new Map(train.map((r,i)=>[r,v[i]/scale]));
-  const coeff=fit(train,r=>[1,map.get(r)],config);return coeff?{mode,terms,property:config.property,rule:config.rule,coeff,scale}:null;
+  const coeff=fit(train,r=>[1,map.get(r)],config);return coeff?{mode,terms,property:config.property,rule:config.rule,orientation:config.orientation,coeff,scale}:null;
  }
  const keys=mode==='property'?[config.property]:config.variables;
  const terms=iteration===0?[{key:keys.includes('x13')?'x13':keys[0],kind:config.families.includes('linear')?'linear':config.families[0]}]:config.generational&&elite&&rng()<.4?elite.terms.map(t=>({...t,kind:rnd(rng,config.families)})):Array.from({length:1+Math.floor(rng()*config.terms)},()=>({key:rnd(rng,keys),kind:rnd(rng,config.families)}));
  const unique=[...new Map(terms.map(t=>[t.key+':'+t.kind,t])).values()].map(t=>({...t,scale:Math.max(1,...train.map(r=>Math.abs(r.features?.[t.key]??NaN)))}));
  const composition=config.composition;
  const coeff=fit(train,r=>{const f=unique.map(t=>scalarTerm(r,t));return composition==='product'?[1,f.reduce((a,b)=>a*b,1)]:[1,...f]},config);
- return coeff?{mode,terms:unique,coeff,composition,rule:config.rule,property:config.property}:null;
+ return coeff?{mode,terms:unique,coeff,composition,rule:config.rule,orientation:config.orientation,property:config.property}:null;
 }
-export function formula(m){if(m.mode==='transform')return 'F(A) = '+m.terms.map(t=>t.coef+'·'+(t.power===0?'I':'A^'+t.power)).join(' + ')+'; S = '+m.coeff[0]+' + '+m.coeff[1]+'·'+m.property+'(F(A))/'+m.scale;
- const t=m.terms.map(t=>t.kind+'('+t.key+'/'+t.scale+')');
+export function formula(m){const target=m.orientation==='difference'?'Δ'+m.property:m.property;if(m.mode==='transform')return 'F(A) = '+m.terms.map(t=>t.coef+'·'+(t.power===0?'I':'A^'+t.power)).join(' + ')+'; S = '+m.coeff[0]+' + '+m.coeff[1]+'·'+target+'(F(A))/'+m.scale;
+ const t=m.terms.map(t=>t.kind+'('+(m.mode==='property'?target:t.key)+'/'+t.scale+')');
  return 'S = '+m.coeff[0]+' + '+(m.composition==='product'?m.coeff[1]+'·'+t.join('·'):t.map((s,i)=>m.coeff[i+1]+'·'+s).join(' + '))}
 export function transformedSeries(model,rows){if(model.mode!=='transform')return [];
- return rows.map(r=>{const A=transformed(r.matrix,model.terms);return {ply:r.ply,cp:r.cp,predicted:predict(model,r),properties:allProperties(A)}})}
+ return rows.map(r=>{const properties=r.pair?differenceProperties(transformed(r.pair.white,model.terms),transformed(r.pair.black,model.terms)):allProperties(transformed(r.matrix,model.terms));return {ply:r.ply,cp:r.cp,predicted:predict(model,r),properties}})}
 export function normalizeConfig(c={}){
  const mode=['property','transform','variables'].includes(c.mode)?c.mode:'property';
  const variables=[...new Set((c.variables||VARIABLES).filter(k=>VARIABLES.includes(k)))];
  if(variables.includes('K')&&variables.includes('U')&&variables.includes('E'))variables.splice(variables.indexOf('E'),1);
  const families=[...new Set((c.families||Object.keys(bases)).filter(k=>Object.hasOwn(bases,k)))];
  const cap=(n,d,a,b)=>Math.max(a,Math.min(b,Math.trunc(Number(n)||d)));
- return {mode,rule:MATRIX_RULES.includes(c.rule)?c.rule:'combined',property:PROPERTIES.includes(c.property)?c.property:'trace',variables:variables.length?variables:['x13'],families:families.length?families:['linear'],iterations:cap(c.iterations,1000,1,10000),terms:cap(c.terms,3,1,3),splitSeed:SPLIT_SEED,decimals:Number.isInteger(+c.decimals)?Math.max(0,Math.min(6,+c.decimals)):3,magnitude:cap(c.magnitude,9999,1,999999),seed:cap(c.seed,28411,1,2147483647),generational:c.generational!==false,composition:c.composition==='product'?'product':'sum',objective:c.objective==='rmse'?'rmse':'mae'};
+ return {mode,orientation:c.orientation==='difference'?'difference':'signed',rule:MATRIX_RULES.includes(c.rule)?c.rule:'combined',property:PROPERTIES.includes(c.property)?c.property:'trace',variables:variables.length?variables:['x13'],families:families.length?families:['linear'],iterations:cap(c.iterations,1000,1,10000),terms:cap(c.terms,3,1,3),splitSeed:SPLIT_SEED,decimals:Number.isInteger(+c.decimals)?Math.max(0,Math.min(6,+c.decimals)):3,magnitude:cap(c.magnitude,9999,1,999999),seed:cap(c.seed,28411,1,2147483647),generational:c.generational!==false,composition:c.composition==='product'?'product':'sum',objective:c.objective==='rmse'?'rmse':'mae'};
 }
 
 /** Métricas de referencia: constante 0, media de entrenamiento y material simple. */
@@ -161,5 +166,5 @@ export function baselines(train,rows){
 export function modelSeries(model,game){
  const rows=prepare(game.positions.map(p=>({...p,y:Number.isFinite(p.cp)?p.cp/100:null})),model.mode==='variables'?{...model,variables:model.terms.map(t=>t.key)}:model);
  return {series:rows.map(r=>{let predicted=null;try{const v=predict(model,r);if(Number.isFinite(v))predicted=v}catch{}return {ply:r.ply,cp:r.cp,mate:r.mate,predicted}}),
- transformed:model.mode==='transform'?transformedSeries(model,rows.filter(r=>r.matrix)):[]};
+ transformed:model.mode==='transform'?transformedSeries(model,rows.filter(r=>r.matrix||r.pair)):[]};
 }

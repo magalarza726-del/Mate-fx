@@ -4,6 +4,7 @@
   "path": "assets/v4.3.0-20261104200000/",
   "license": "GPL-3.0; vendor chess.js y partidas según sus avisos incluidos",
   "localChanges": [
-    "buildTimelineFromPgn: optional globalThis.crypto for portable runtimes"
+    "buildTimelineFromPgn: optional globalThis.crypto for portable runtimes",
+    "buildPositionMatrix: optional color selector; preserves original signed matrix by default"
   ]
 }

@@ -284,7 +284,7 @@ export function buildPositionMatrix(fen, options = {}) {
   const pieceValues = { ...PIECE_VALUES, ...(options.pieceValues || {}) };
   for (let row = 0; row < 8; row += 1) for (let column = 0; column < 8; column += 1) {
     const square = `${FILES[column]}${8 - row}`, piece = chess.get(square);
-    if (!piece) continue;
+    if (!piece || (options.color && piece.color !== options.color)) continue;
     const sign = piece.color === 'w' ? 1 : -1;
     material[row][column] += sign * pieceValues[piece.type];
     if (piece.type === 'p') {
