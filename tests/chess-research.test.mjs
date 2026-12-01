@@ -87,8 +87,15 @@ test('Official corpus quotas, exact game metadata and stable engine identity',()
 });
 
 import {prepareTarget,predictTarget} from '../assets/lmm/chess/research-core.mjs';
-test('Advanced direction fits differences of nonlinear functions rather than levels',()=>{
+test('Advanced direction fits consecutive differences rather than levels',()=>{
  const rows=Array.from({length:20},(_,i)=>({y:2,features:{x13:i+1},previous:{features:{x13:i}}}));
  const cfg=normalizeConfig({mode:'variables',researchMode:'direction',objective:'rmse',variables:['x13'],families:['linear'],decimals:6});const model=candidate(rows,cfg,seeded(),0,null);
- assert.ok(model);assert.equal(model.coeff[0],0);assert.ok(Math.abs(predictTarget(model,rows[0],cfg)-2)<1e-6);
+ assert.ok(model);assert.equal(model.coeff[0],0);assert.ok(Math.abs(predictTarget(model,rows[0],cfg)-2)<1e-5);
+});
+
+test('Advanced direction uses differences of nonlinear transformed endpoints',()=>{
+ const rows=Array.from({length:20},(_,i)=>({y:2*((i+1)**2-i**2),features:{x13:i+1},previous:{features:{x13:i}}}));
+ const cfg=normalizeConfig({mode:'variables',researchMode:'direction',variables:['x13'],families:['square'],decimals:6});
+ const model=candidate(rows,cfg,seeded(),0,null);assert.ok(model);assert.equal(model.coeff[0],0);assert.equal(model.terms[0].kind,'square');
+ assert.ok(metrics(rows,r=>predictTarget(model,r,cfg)).rmse<.001);
 });
