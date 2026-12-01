@@ -91,3 +91,10 @@ export function manualBreakdown(board,model){
 export function encodedPred(p,m,keys,h){return predictEncoded(p,compiled(m,keys),h)}
 export function lateConsensus(p,models,keys,h){return rankConsensus(models.map(m=>encodedPred(p,m,keys,h)))}
 export function fixedAblations(m){return m.terms.filter(t=>!['x13','zMaterial'].includes(t.key)).map(t=>mentalModel(m.id+'-omit-'+t.key,m.terms.filter(x=>x.key!==t.key),'ablation',{parent:m.id,omitted:t.key}))}
+
+// Demonstration seeds, not selected or evaluated by the official experiment.
+export const MENTAL_EXAMPLES=[
+ mentalModel('Ejemplo MAT',TERMS(['zMaterial','zCenter','zRook'],[1,1/4,1/4]),'demonstration'),
+ mentalModel('Ejemplo GRAPH',TERMS(['zMaterial','zChain','zLoose'],[1,1/8,-1/2]),'demonstration'),
+ mentalModel('Ejemplo HYBRID',TERMS(['x13','y21','zCenter','zKing'],[1,-1/4,1/4,1/8]),'demonstration')
+];

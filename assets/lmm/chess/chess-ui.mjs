@@ -422,12 +422,14 @@ async function openMentalHybrid(){
  const dlg=dialog('lmm-mental-hybrid','LMM Mental Hybrid · matrices y E-COM'),body=section(dlg),controls=node('div',undefined,'chess-controls'),status=node('p','Consultando…'),out=node('section'),manual=node('section'),link=node('a','Simulaciones oficiales');
  link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-mental-hybrid.yml';link.target='_blank';link.rel='noopener noreferrer';
  const fen=node('textarea');fen.rows=2;fen.value=new Chess().fen();fen.placeholder='Pega la posición FEN';
- const {BASE_PANEL,manualBreakdown}=await import('./mental-hybrid.mjs'),{MENTAL_MATRIX_CATALOG}=await import('./mental-matrix.mjs');
- const catalog=new Map(MENTAL_MATRIX_CATALOG.map(x=>[x.id,x])),models=new Map(BASE_PANEL.map(m=>[m.id,m]));
- const choice=select(BASE_PANEL.map(m=>[m.id,m.name]),'F2'),depth=select([['1','H1'],['2','H2'],['3','H3'],['4','H4']],'2'),mode=select([['direction','Dirección · ranking'],['module','Módulo · error calibrado']],'direction');
+ const {BASE_PANEL,MENTAL_EXAMPLES,manualBreakdown}=await import('./mental-hybrid.mjs'),{MENTAL_MATRIX_CATALOG}=await import('./mental-matrix.mjs'),{V2_CATALOG}=await import('./ecom-v2.mjs');
+ const catalog=new Map(MENTAL_MATRIX_CATALOG.map(x=>[x.id,x])),ecomCatalog=new Map(V2_CATALOG.map(x=>[x.id,x])),initialModels=[...BASE_PANEL,...MENTAL_EXAMPLES],models=new Map(initialModels.map(m=>[m.id,m]));
+ const choice=select(initialModels.map(m=>[m.id,m.name]),'Ejemplo HYBRID'),depth=select([['1','H1'],['2','H2'],['3','H3'],['4','H4']],'2'),mode=select([['direction','Dirección · ranking'],['module','Módulo · error calibrado']],'direction');
  const evaluate=()=>{manual.replaceChildren();try{
   const b=new Chess(fen.value.trim()),model=models.get(choice.value),r=manualBreakdown(b,model);
   manual.append(node('h3','Evaluación estática · blancas menos negras'),node('p',model.formula+' = '+fmt(r.score)),table(['Variable','Blancas','Negras','Diferencia','Coeficiente','Aporte'],r.terms.map(t=>[t.key,t.white??'—',t.black??'—',fmt(t.difference),fmt(t.weight),fmt(t.contribution)])));
+  if(model.family==='demonstration')manual.append(node('p','Ejemplo ilustrativo; coeficientes aún no validados experimentalmente.'));
+  for(const t of r.terms.filter(t=>ecomCatalog.has(t.key))){const x=ecomCatalog.get(t.key);manual.append(node('p',t.key+' · '+x.name+': '+(x.description||'')));}
   for(const t of r.terms.filter(t=>catalog.has(t.key))){manual.append(node('h4',catalog.get(t.key).name),node('p',catalog.get(t.key).description));for(const c of ['white','black'])manual.append(node('p',c==='white'?'Blancas':'Negras'),table(['Fila',...'abcdefgh'],r.matrix[c].layers[t.key].map((row,i)=>[8-i,...row])));}
   manual.append(node('p','Enlaces de apoyo dirigidos (sin reyes): Blancas '+r.matrix.white.edges.map(x=>x.join('→')).join(', ')+'; Negras '+r.matrix.black.edges.map(x=>x.join('→')).join(', ')+'. Las matrices son ayudas visuales; solo suma los conteos. No son una garantía táctica.'));
  }catch(e){manual.append(node('p',e.message))}};
