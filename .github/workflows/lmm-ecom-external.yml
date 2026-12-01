@@ -1,0 +1,93 @@
+name: E-COM 2.0 - corpus externo independiente
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-ecom-external.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ecom-external
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h2-dataset
+          run-id: 46575546372
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-external
+      - run: python scripts/ecom_external.py collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-games
+          path: |
+            work/ecom-external/games/
+            work/ecom-external/selection.json
+            work/ecom-external/manifest.json
+  label:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-games
+          path: work/ecom-external
+      - run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/ecom_external.py evaluate --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-label-${{ matrix.shard }}
+          path: work/ecom-external/shard-*.json
+  merge:
+    needs: label
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-games
+          path: work/ecom-external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: external-label-*
+          merge-multiple: true
+          path: work/ecom-external
+      - run: python scripts/ecom_external.py merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-labelled
+          path: |
+            work/ecom-external/games/
+            work/ecom-external/manifest.json
+            work/ecom-external/dataset.json

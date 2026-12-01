@@ -1,0 +1,107 @@
+name: E-COM 2.0 - prueba externa H1-H4
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['E-COM 2.0 - H1-H4 direct, mental, quietud y ablación', 'E-COM 2.0 - corpus externo independiente']
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: ecom-external-test
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      external: ${{ steps.gate.outputs.external }}
+      research: ${{ steps.gate.outputs.research }}
+    steps:
+      - id: gate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const find=async workflow_id=>(await github.rest.actions.listWorkflowRuns({owner,repo,workflow_id,branch:'main',status:'success',per_page:1})).data.workflow_runs[0]?.id;
+            const external=await find('lmm-ecom-external.yml'),research=await find('lmm-ecom-v2.yml');
+            core.setOutput('external',external||'');core.setOutput('research',research||'');
+            core.info('external='+external+' research='+research);
+  research:
+    needs: gate
+    if: needs.gate.outputs.external != '' && needs.gate.outputs.research != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        depth: [1,2,3,4]
+        shard: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: ${{ needs.gate.outputs.external }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-results
+          run-id: ${{ needs.gate.outputs.research }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-internal
+      - run: cp work/ecom-internal/assets/lmm/chess/corpus/ecom-v2-summary.json work/ecom-external/ecom-v2-summary.json
+      - run: node --max-old-space-size=4096 scripts/run-ecom-external.mjs run ${{ matrix.depth }} ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-test-${{ matrix.depth }}-${{ matrix.shard }}
+          path: work/ecom-external/external-*.json
+  publish:
+    needs: [gate,research]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: ${{ needs.gate.outputs.external }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-results
+          run-id: ${{ needs.gate.outputs.research }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-internal
+      - run: cp work/ecom-internal/assets/lmm/chess/corpus/ecom-v2-summary.json work/ecom-external/ecom-v2-summary.json
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: external-test-*
+          merge-multiple: true
+          path: work/ecom-external
+      - run: node scripts/run-ecom-external.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-external-results
+          path: assets/lmm/chess/corpus/ecom-v2-external.json
+      - run: |
+          git config user.name "LMM E-COM external"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/ecom-v2-external.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish independent E-COM 2.0 external test"
+          git pull --rebase origin main
+          git push origin main
