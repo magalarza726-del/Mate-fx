@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/chess-corpus.yml']
+    paths: ['.github/workflows/chess-corpus.yml', 'scripts/collect_lichess.py']
 permissions:
   contents: write
 concurrency:
@@ -12,14 +12,21 @@ concurrency:
 jobs:
   select:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install python-chess
+      - run: python -m py_compile scripts/collect_lichess.py
       - run: python scripts/collect_lichess.py --out work/source.pgn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: collected-pgn
+          path: work/source.pgn
+          if-no-files-found: warn
       - run: python scripts/corpus_shards.py select --pgn work/source.pgn
       - uses: actions/upload-artifact@v4
         with:
