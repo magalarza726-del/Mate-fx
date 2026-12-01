@@ -32,23 +32,37 @@ export function replay(pgn,ply){
  add();for(const m of history.slice(0,ply)){board.move({from:m.from,to:m.to,promotion:m.promotion});add()}
  return {board,counts};
 }
-export function depthRanking(board,history,rootMoves,model,maxDepth,budget=100000){
+export function depthRanking(board,history,rootMoves,model,maxDepth,budget=100000,options={}){
  if(!Number.isInteger(maxDepth)||maxDepth<1||maxDepth>5||!Number.isInteger(budget)||budget<1)throw Error('Invalid depth or budget');
  if(typeof board._moves!=='function'||typeof board._makeMove!=='function'||typeof board._undoMove!=='function')throw Error('Unsupported chess.js version');
  const side=board.turn()==='w'?1:-1,initial=board.fen(),counts=new Map(history),all=sorted(board._moves()),rootMap=new Map(all.map(m=>[uci(m),m]));
  if(rootMap.size!==rootMoves.length||new Set(rootMoves).size!==rootMoves.length||rootMoves.some(m=>!rootMap.has(m)))throw Error('Root moves mismatch');
- let nodes=0,leaves=0,cutoffs=0,completed=[],attempts=[];
+ let nodes=0,leaves=0,cutoffs=0,qnodes=0,completed=[],attempts=[];
+ const evaluate=options.evaluate||((b)=>staticValue(b,model)),qdepth=options.quiescence||0;
+ const value=()=>{const v=evaluate(board);if(!Number.isFinite(v))throw Error('Nonfinite static score');return side*Math.max(-999,Math.min(999,v))};
  const push=m=>{board._makeMove(m);const k=key(board);counts.set(k,(counts.get(k)||0)+1);return k};
  const pop=k=>{const n=counts.get(k);if(n===1)counts.delete(k);else counts.set(k,n-1);board._undoMove()};
- function visit(d,alpha,beta,k){
+ function visit(d,alpha,beta,k,q=qdepth){
   if(nodes>=budget)throw LIMIT;
   nodes++;
   const ms=board._moves(),turn=board.turn()==='w'?1:-1;
   if(!ms.length){leaves++;return board.isCheck()?-turn*side*1e6:0}
   // Automatic draws only, as in the H1/H2 corpus (claimable draws not forced).
   if((counts.get(k)||0)>=5||Number(board.fen().split(' ')[4])>=150||board.isInsufficientMaterial()){leaves++;return 0}
-  if(d===0){leaves++;const v=staticValue(board,model);if(!Number.isFinite(v))throw Error('Nonfinite static score');return side*Math.max(-999,Math.min(999,v))}
-  const max=turn===side;let best=max?-Infinity:Infinity;
+  const max=turn===side;
+  if(d===0){
+   if(qdepth)qnodes++;
+   if(!q){leaves++;return value()}
+   const check=board.isCheck(),moves=check?ms:ms.filter(m=>m.captured||m.promotion);
+   let best=max?-Infinity:Infinity;
+   if(!check){best=value();if(max)alpha=Math.max(alpha,best);else beta=Math.min(beta,best);if(alpha>=beta||!moves.length){leaves++;return best}}
+   for(const m of sorted(moves)){const next=push(m);let v;try{v=visit(0,alpha,beta,next,q-1)}finally{pop(next)}
+    if(max){best=Math.max(best,v);alpha=Math.max(alpha,best)}else{best=Math.min(best,v);beta=Math.min(beta,best)}
+    if(alpha>=beta){cutoffs++;break}
+   }
+   return best;
+  }
+  let best=max?-Infinity:Infinity;
   for(const m of sorted(ms)){
    const next=push(m);let value;try{value=visit(d-1,alpha,beta,next)}finally{pop(next)}
    if(max){best=Math.max(best,value);alpha=Math.max(alpha,best)}else{best=Math.min(best,value);beta=Math.min(beta,best)}
@@ -57,12 +71,12 @@ export function depthRanking(board,history,rootMoves,model,maxDepth,budget=10000
   return best;
  }
  for(let d=1;d<=maxDepth;d++){
-  nodes=leaves=cutoffs=0;const start=performance.now();let scores=[],ok=true;
+  nodes=leaves=cutoffs=qnodes=0;const start=performance.now();let scores=[],ok=true;
   try{
    // Independent full window for every root: exact scores, not just best-move bounds.
    for(const id of rootMoves){const k=push(rootMap.get(id));try{scores.push(visit(d-1,-Infinity,Infinity,k))}finally{pop(k)}}
   }catch(e){if(e!==LIMIT)throw e;ok=false}
-  const stats={depth:d,complete:ok,nodes,leaves,cutoffs,ms:performance.now()-start,rootsCompleted:scores.length};
+  const stats={depth:d,complete:ok,nodes,leaves,cutoffs,qnodes,ms:performance.now()-start,rootsCompleted:scores.length};
   attempts.push(stats);
   if(!ok)break;
   completed.push({...stats,scores});
