@@ -1,0 +1,181 @@
+name: LMM - cálculo mental selectivo y Elo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-mental-selective.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-mental-selective
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/mental-selective.test.mjs tests/f11-match.test.mjs tests/mental-hybrid.test.mjs
+  positions:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-selective
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-selective/external
+      - run: node scripts/run-mental-selective.mjs run ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-selective-positions-${{ matrix.shard }}
+          path: work/mental-selective/shard-*.json
+  select:
+    needs: positions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-selective
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/mental-selective/external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-selective-positions-*
+          merge-multiple: true
+          path: work/mental-selective
+      - run: node scripts/run-mental-selective.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-selective-results
+          path: |
+            assets/lmm/chess/corpus/mental-selective-summary.json
+            work/mental-selective/position-metrics.json
+      - run: |
+          git config user.name "LMM Mental Selective"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-selective-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish mental selective position benchmark"
+          git pull --rebase origin main
+          git push origin main
+  prepare:
+    needs: select
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-selective-results
+          path: .
+      - run: python scripts/run-mental-selective-elo.py prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-selective-elo-plan
+          path: work/mental-selective-elo/plan.json
+  tournament:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-selective-elo-plan
+          path: work/mental-selective-elo
+      - run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/run-mental-selective-elo.py run --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mental-selective-elo-${{ matrix.shard }}
+          path: |
+            work/mental-selective-elo/shard-*.json
+            work/mental-selective-elo/partial-*.json
+  publish:
+    needs: tournament
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: mental-selective-elo-plan
+          path: work/mental-selective-elo
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-selective-elo-[0-9]*
+          merge-multiple: true
+          path: work/mental-selective-elo
+      - run: python scripts/run-mental-selective-elo.py merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-selective-elo-results
+          path: assets/lmm/chess/corpus/mental-selective-elo-summary.json
+      - run: |
+          git config user.name "LMM Mental Selective"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-selective-elo-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish selective mental Elo pilot"
+          git pull --rebase origin main
+          git push origin main
