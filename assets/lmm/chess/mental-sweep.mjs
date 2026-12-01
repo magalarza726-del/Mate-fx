@@ -66,12 +66,18 @@ export function compare(a,b){return a.validationRMSE-b.validationRMSE||a.mentalC
 export const researchMode=m=>m==='direction'?'direction':'module';
 export const modeName=m=>researchMode(m)==='direction'?'Dirección de Stockfish':'Módulo de Stockfish';
 // Only consecutive half-moves of the same game, after filtering mates and shared FENs.
-export function consecutivePairs(rows){
- const out=[];let prev=null;
- for(const r of rows){if(prev&&r.gameId===prev.gameId&&Number.isInteger(r.ply)&&r.ply===prev.ply+1&&Number.isFinite(r.y)&&Number.isFinite(prev.y))out.push({...r,y:r.y-prev.y,previous:prev});prev=r}
- return out;
+export const normalizeDepth=h=>Number(h)===2?2:1;
+export function consecutivePairs(rows,depth=1){
+ const h=normalizeDepth(depth),out=[];let window=[];
+ for(const r of rows){
+  const prev=window.at(-1);
+  if(!Number.isInteger(r.ply)||!Number.isFinite(r.y)){window=[];continue}
+  if(prev&&(prev.gameId!==r.gameId||r.ply!==prev.ply+1))window=[];
+  window.push(r);if(window.length>h+1)window.shift();
+  if(window.length===h+1){const previous=window[0];out.push({...r,y:r.y-previous.y,previous})}
+ }return out;
 }
-export function differenceRows(rows){return consecutivePairs(rows).map(r=>({...r,x:r.x.map((x,i)=>finite(x)&&finite(r.previous.x[i])?x-r.previous.x[i]:NaN)}))}
+export function differenceRows(rows,depth=1){return consecutivePairs(rows,depth).map(r=>({...r,x:r.x.map((x,i)=>finite(x)&&finite(r.previous.x[i])?x-r.previous.x[i]:NaN)}))}
 export function normalizedError(rmse,reference){return Number.isFinite(rmse)&&reference>0?rmse/reference:null}
 export function directionMetrics(model,rows,keys){
  const ix=model.keys.map(k=>keys.indexOf(k)),actual=[],pred=[];let valid=0,sign=0,nonzero=0,nonzeroSign=0,flat=0,flatHit=0,yy=0,pp=0,yp=0;

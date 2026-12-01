@@ -6,7 +6,7 @@ self.onmessage=async({data:d})=>{
  if(d.type!=='run')return;
  paused=false;stopped=false;
  try{
- const c=normalizeConfig(d.config),groups=splitGames(d.games,c.splitSeed),levels=partitionPositions(groups),direction=c.researchMode==='direction',partition=direction?Object.fromEntries(Object.entries(levels).map(([k,r])=>[k,consecutivePairs(r)])):levels;
+ const c=normalizeConfig(d.config),groups=splitGames(d.games,c.splitSeed),levels=partitionPositions(groups),direction=c.researchMode==='direction',partition=direction?Object.fromEntries(Object.entries(levels).map(([k,r])=>[k,consecutivePairs(r,c.depth)])):levels;
  if(Object.values(partition).some(a=>a.length<3))throw Error('Se necesitan partidas evaluadas suficientes en los tres conjuntos, sin posiciones compartidas.');
  const t=prepareTarget(sample(partition.train,c.mode==='transform'?160:600),c),v=prepareTarget(sample(partition.validation,c.mode==='transform'?240:1000),c),rng=seeded(c.seed);
  let best=null,invalid=0,duplicates=0;const seen=new Set();const started=performance.now();

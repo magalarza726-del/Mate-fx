@@ -39,3 +39,5 @@ test('Direction coefficients are calibrated in training; zero intercept, correct
  const inverse=directionMetrics({keys:['a'],coeff:[0,-.5]},d,['a']);assert.ok(Math.abs(inverse.shapeError-2)<1e-9);assert.ok(inverse.cosine<-.99);
  assert.equal(normalizedError(2,2),1);
 });
+
+test('Depth two uses contiguous own move plus reply, never bridges excluded positions',()=>{const r=[{gameId:'a',ply:0,y:1,x:[2]},{gameId:'a',ply:1,y:3,x:[4]},{gameId:'a',ply:2,y:2,x:[6]},{gameId:'a',ply:4,y:9,x:[7]},{gameId:'a',ply:5,y:8,x:[9]},{gameId:'b',ply:6,y:4,x:[2]},{gameId:'b',ply:7,y:5,x:[1]},{gameId:'b',ply:8,y:9,x:[3]}];assert.deepEqual(differenceRows(r,2).map(x=>[x.gameId,x.ply,x.y,x.x[0]]),[['a',2,1,4],['b',8,5,1]]);assert.equal(differenceRows(r).length,5)});
