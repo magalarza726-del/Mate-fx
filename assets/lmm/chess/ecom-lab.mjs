@@ -1,3 +1,4 @@
+import {matrixMentalVector,MENTAL_MATRIX_CATALOG} from './mental-matrix.mjs';
 import {vectorV2,scoreVector} from './ecom-v2.mjs';
 import {PANEL,depthRanking,staticValue} from './depth-search.mjs';
 import {rankScores,positionMetrics,summarize,reference} from './selection-ranking.mjs';
@@ -5,7 +6,7 @@ import {leafUtility,paretoFront} from './selection-h2.mjs';
 import {seeded} from './research-core.mjs';
 export const V={p:1,n:3,b:3.25,r:5,q:9},TERMS=(keys,coeff)=>keys.map((key,i)=>({key,a:coeff[i],form:'linear'}));
 const rational=[-4,-3,-2,-1,-.75,-.5,-1/3,-.25,-.1875,-.125,-1/12,-.0625,0,.0625,1/12,.125,.1875,.25,1/3,.5,.75,1,2,3,4];
-const costs={x13:1,x23:5,y23:6,x21:5,y21:5,y8:4,y25:2,y26:3,y17:2,y18:3,x20:2,y3:2,y14:1,y27:3,y16:3,y6:8,mp:1,mn:1,mb:1,mr:1,mq:1,sp:3,sn:3,sb:3,sr:3,sq:3,sk:3};
+const costs={...Object.fromEntries(MENTAL_MATRIX_CATALOG.map(x=>[x.id,x.cost])),x13:1,x23:5,y23:6,x21:5,y21:5,y8:4,y25:2,y26:3,y17:2,y18:3,x20:2,y3:2,y14:1,y27:3,y16:3,y6:8,mp:1,mn:1,mb:1,mr:1,mq:1,sp:3,sn:3,sb:3,sr:3,sq:3,sk:3};
 export const keysOf=m=>[...new Set(m.terms.flatMap(t=>[t.key,...(t.other?[t.other]:[]),...(t.form==='phase'?['x20']:[])]))].sort();
 export function mk(id,terms,family='linear',extra={}){
  const ts=terms.filter(t=>t.a!==0).map(t=>({...t}));
@@ -17,7 +18,8 @@ export function frozen(tunes){
  return [mk('F1',TERMS(ref.keys,ref.coeff),'frozen'),...tunes.map((t,i)=>mk('F'+(i+2),t.result.model.terms,'frozen'))];
 }
 export function featureVector(board,keys){
- const old=keys.filter(k=>!/^m[pnbrq]$/.test(k)),f=old.length?vectorV2(board,old):{};
+ const zs=keys.filter(k=>k.startsWith('z')),old=keys.filter(k=>!/^m[pnbrq]$/.test(k)&&!k.startsWith('z')),f=old.length?vectorV2(board,old):{};
+ if(zs.length)Object.assign(f,matrixMentalVector(board,zs));
  if(keys.some(k=>/^m[pnbrq]$/.test(k))){
   const m={mp:0,mn:0,mb:0,mr:0,mq:0};
   for(const p of board.board().flat())if(p&&p.type!=='k')m['m'+p.type]+=p.color==='w'?1:-1;

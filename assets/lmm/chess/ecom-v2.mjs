@@ -151,3 +151,6 @@ export function scoreVector(f,model){
  return s;
 }
 export function mentalCost(model){return model.terms.reduce((s,t)=>s+(V2_CATALOG.find(x=>x.id===t.key)?.cost||3)+(t.form==='linear'?0:3)+(Math.abs(t.a)%1===0?1:[.125,.25,.5,.75,1/3,1/6].some(x=>Math.abs(Math.abs(t.a)-x)<1e-8)?2:4),0)}
+
+// Shared geometric primitives for the versioned mental matrix catalog.
+export {boardArray,attacks,destinations,ring};
