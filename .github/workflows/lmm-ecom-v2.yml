@@ -1,0 +1,132 @@
+name: E-COM 2.0 - H1-H4 direct, mental, quietud y ablación
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-ecom-v2.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-ecom-v2
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ecom-v2.test.mjs tests/ecom-v2-study.test.mjs tests/depth-search.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h2-dataset
+          run-id: 46575546372
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-v2
+      - run: node scripts/run-ecom-v2.mjs audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-v2-reference
+          path: work/ecom-v2/h2.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-v2-audit
+          path: work/ecom-v2/audit.json
+  tune:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        depth: [1,2,3,4]
+        profile: [mental,advanced,computational]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          path: work/ecom-v2
+      - run: node --max-old-space-size=4096 scripts/run-ecom-v2.mjs tune ${{ matrix.depth }} ${{ matrix.profile }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-v2-tune-${{ matrix.depth }}-${{ matrix.profile }}
+          path: work/ecom-v2/tune-*.json
+  research:
+    needs: tune
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 24
+      matrix:
+        depth: [1,2,3,4]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          path: work/ecom-v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ecom-v2-tune-${{ matrix.depth }}-*
+          merge-multiple: true
+          path: work/ecom-v2
+      - run: node --max-old-space-size=4096 scripts/run-ecom-v2.mjs run ${{ matrix.depth }} ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-v2-shard-${{ matrix.depth }}-${{ matrix.shard }}
+          path: work/ecom-v2/v2-*.json
+  publish:
+    needs: research
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-reference
+          path: work/ecom-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-audit
+          path: work/ecom-v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ecom-v2-tune-*
+          merge-multiple: true
+          path: work/ecom-v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ecom-v2-shard-*
+          merge-multiple: true
+          path: work/ecom-v2
+      - run: node --max-old-space-size=4096 scripts/run-ecom-v2.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecom-v2-results
+          path: |
+            assets/lmm/chess/corpus/ecom-v2-summary.json
+            work/ecom-v2/ecom-v2-ranking.csv
+      - run: |
+          git config user.name "LMM E-COM 2.0"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/ecom-v2-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish E-COM 2.0 H1-H4 research"
+          git pull --rebase origin main
+          git push origin main

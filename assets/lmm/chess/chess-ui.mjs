@@ -342,7 +342,7 @@ async function openSelectionResearch(initialDepth=2){
   if(h===2){out.append(node('h3','Frontera de Pareto · validación'),table(['Grupo','Método','Variables','Top1 val','Top3 val','Kendall val','Pérdida cp val','Coste mental','Complejidad','Top1 prueba'],data.pareto.map(e=>[e.group,e.methodName,e.keys.join(' + '),pct(e.validation.top1),pct(e.validation.top3),fmt(e.validation.kendall),fmt(e.validation.cpLoss),e.mentalCost,e.complexity,pct(e.test.top1)])));if(data.prior)out.append(node('h3','Función lineal previa: x13 − 0,43678 x9'),table(['Profundidad','Top 1','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],Object.entries(data.prior.test).map(([k,v])=>[k,...metric(v)])));}for(const b of data.best){const e=b.leaders[0];if(!e)continue;out.append(node('h3',e.group+' · '+e.k+' variable(s)'),node('pre',e.formula));for(const c of e.components)out.append(node('p',c.name+' · '+c.latex+' · desplazamientos '+c.inputShift+', '+c.outputShift))}
   const exports=node('div',undefined,'chess-controls');exports.append(button('JSON resultados',()=>download('LMM-seleccion-H'+h+'.json',data)),button('CSV ranking',()=>{const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';const rows=[['grupo','método','variables','ecuación','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Spearman','Kendall','pérdida cp','cobertura','componentes'],...data.leaders.map(e=>[e.group,e.methodName,e.keys.join('+'),e.formula,e.validation.top1,e.test.top1,e.test.top3,e.test.top5,e.test.spearman,e.test.kendall,e.test.cpLoss,e.test.coverage,JSON.stringify(e.components)])];download('LMM-seleccion-H'+h+'.csv',rows.map(r=>r.map(esc).join(';')).join('\n'))}));out.append(exports);
  }catch(e){status.textContent=e.message}};
- depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
+ depth.onchange=reload;actions.append(button('Actualizar resultados',reload),button('H1–H4 · hasta 7 variables',()=>{dlg.close();openWideStudy()}),button('E-COM 2.0 · investigación',()=>{dlg.close();openEcomV2()}),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
 }
 
 function renderDepthStudy(data,h,out,status){
@@ -379,4 +379,22 @@ async function openWideStudy(){
   out.append(button('JSON resultados',()=>download('LMM-H1-H4-7-variables.json',d)));
  }catch(e){if(id===token)status.textContent=e.message}};
  h.onchange=reload;actions.append(button('Actualizar resultados',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
+}
+
+async function openEcomV2(){
+ if(!active())return;
+ const dlg=dialog('lmm-ecom-v2','E-COM 2.0 · investigación'),body=section(dlg),out=node('section'),status=node('p','Consultando…'),controls=node('div',undefined,'chess-controls');
+ const h=select([['1','H1'],['2','H2'],['3','H3'],['4','H4']],'4'),link=node('a','Simulaciones E-COM 2.0');link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-ecom-v2.yml';link.target='_blank';link.rel='noopener noreferrer';
+ body.replaceChildren(node('p','Catálogo versionado, tres perfiles, ajuste directo de profundidad, quietud y ablación. Las herramientas anteriores se conservan.'),label('Profundidad',h),controls,link,status,out);if(!dlg.open)dlg.showModal();
+ let seq=0;const reload=async()=>{const id=++seq;out.replaceChildren();status.textContent='Consultando…';try{
+ const {V2_CATALOG}=await import('./ecom-v2.mjs');const m=await loadIndex();let d=null;for(const base of [root,remoteRoot])try{const r=await fetch(new URL('ecom-v2-summary.json',base),{cache:'no-cache'});if(r.ok){const v=await r.json();if(v.schema==='lmm-ecom-v2'&&v.corpusIdentity===corpusIdentity(m)){d=v;break}}}catch{}
+ if(id!==seq)return;
+ if(d){const l=d.levels[h.value];status.textContent='Resultados publicados · H'+h.value;
+ const metric=(r)=>[pct(r.operational.top1),pct(r.operational.top3),pct(r.operational.top5),fmt(r.operational.kendall),fmt(r.operational.cpLoss),pct(r.exactRate)];
+ out.append(table(['Modelo','Perfil','Coste estimado','Top1 validación','Top1 prueba','Top3','Top5','Kendall','Pérdida cp','H completo'],l.all.map(r=>[r.model.name,r.model.profile,r.model.mentalCost,pct(r.validation.operational.top1),...metric(r.test)])));
+ for(const r of l.all.filter(x=>['mental','advanced','computational'].includes(x.model.profile)&&!x.model.q))out.append(node('h3',r.model.name),node('pre',r.model.formula));
+ out.append(node('h3','Ablaciones en validación'),table(['Modelo','N','Top1 completo','Top1 sin término'],l.ablation.map(r=>[r.model.name,r.with.n,pct(r.with.operational.top1),pct(r.without.operational.top1)])),node('p','Pareto: '+l.pareto.join(', ')),node('h3','Correlaciones fuertes en entrenamiento'),table(['A','B','Pearson'],d.audit.correlations.map(r=>[r.a,r.b,fmt(r.r)])),button('Descargar JSON',()=>download('LMM-E-COM-2.0.json',d)));
+ }else status.textContent='Simulación aún sin informe publicado.';
+ out.append(node('h3','Catálogo de variables'),table(['ID','Nombre','Definición','Versión'],V2_CATALOG.map(x=>[x.id,x.name,x.description,x.version])));
+ }catch(e){if(id===seq)status.textContent=e.message}};h.onchange=reload;controls.append(button('Actualizar',reload),button('Volver',()=>{dlg.close();openSelectionResearch(4)}));await reload();
 }
