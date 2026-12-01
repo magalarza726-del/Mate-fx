@@ -85,3 +85,10 @@ test('Official corpus quotas, exact game metadata and stable engine identity',()
  assert.throws(()=>validateGameMetadata(games[0],{...g,id:'other'},engine));
  assert.ok(validateScore({cp:0,mate:null}));assert.ok(validateScore({cp:null,mate:0}));assert.throws(()=>validateScore({cp:null,mate:null}));assert.throws(()=>validateScore({cp:1,mate:2}));
 });
+
+import {prepareTarget,predictTarget} from '../assets/lmm/chess/research-core.mjs';
+test('Advanced direction fits differences of nonlinear functions rather than levels',()=>{
+ const rows=Array.from({length:20},(_,i)=>({y:2,features:{x13:i+1},previous:{features:{x13:i}}}));
+ const cfg=normalizeConfig({mode:'variables',researchMode:'direction',objective:'rmse',variables:['x13'],families:['linear'],decimals:6});const model=candidate(rows,cfg,seeded(),0,null);
+ assert.ok(model);assert.equal(model.coeff[0],0);assert.ok(Math.abs(predictTarget(model,rows[0],cfg)-2)<1e-6);
+});
