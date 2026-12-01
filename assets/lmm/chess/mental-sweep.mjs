@@ -42,10 +42,10 @@ function solve(s,intercept){const ids=Array.from({length:s.p},(_,i)=>i).slice(in
 // Missing properties are explicitly assigned a neutral prediction (zero), not silently removed from RMSE.
 export function loss(s,c){let e=s.y2;for(let i=0;i<c.length;i++){e-=2*c[i]*s.xy[i];for(let j=0;j<c.length;j++)e+=c[i]*c[j]*s.xx[i*s.p+j]}return Math.max(0,e)+Math.max(0,s.allY2-s.y2)}
 function grid(v){if(!Number.isFinite(v)||v===0)return [];const a=Math.abs(v),exp=Math.floor(Math.log10(a)),out=[];for(let e=Math.max(-15,exp-1);e<=Math.min(6,exp+1);e++)for(const m of [1,2,2.5,5]){const x=Number((Math.sign(v)*m*10**e).toPrecision(3));if(Math.abs(x)<=1e6)out.push(x)}return [...new Set(out)].sort((a,b)=>Math.abs(a-v)-Math.abs(b-v)).slice(0,4)}
-export function fitCombination(train,val,indices,scales){
+export function fitCombination(train,val,indices,scales,mode='module'){
  const t=subsetStats(train,indices),v=subsetStats(val,indices);if(t.n<=indices.length+1||v.n<1||t.n/t.total<.9||v.n/v.total<.9)return {status:'cobertura insuficiente',trainCoverage:t.n/t.total,validationCoverage:v.n/v.total};
  let best=null;const s=[1,...indices.map(i=>scales[i])];
- for(const intercept of [false,true]){
+ for(const intercept of mode==='direction'?[false]:[false,true]){
   const fit=solve(t,intercept);if(!fit)continue;
   const raw=fit.map((x,i)=>x/s[i]);const grids=raw.map((x,i)=>i===0?(intercept?[0,Math.round(x*4)/4,Math.floor(x*4)/4,Math.ceil(x*4)/4]:[0]):grid(x));
   if(grids.some(a=>!a.length))continue;
@@ -62,3 +62,26 @@ export function evaluateSweep(model,rows,keys){let valid=0;const ix=model.keys.m
 export function redundant(keys){return keys.includes('sigma1')&&keys.includes('sigmaMax')||['K','U','E'].every(k=>keys.includes(k))}
 export function mentalComplexity(keys,coeff){return keys.reduce((s,k)=>s+mentalCost(k),0)+coeff.slice(1).reduce((s,v)=>s+(Math.abs(v)===1?0:1)+(Math.abs(v)<.01||Math.abs(v)>100?2:0),0)+(coeff[0]?1:0)}
 export function compare(a,b){return a.validationRMSE-b.validationRMSE||a.mentalCost-b.mentalCost||a.formula.localeCompare(b.formula)}
+
+export const researchMode=m=>m==='direction'?'direction':'module';
+export const modeName=m=>researchMode(m)==='direction'?'Dirección de Stockfish':'Módulo de Stockfish';
+// Only consecutive half-moves of the same game, after filtering mates and shared FENs.
+export function consecutivePairs(rows){
+ const out=[];let prev=null;
+ for(const r of rows){if(prev&&r.gameId===prev.gameId&&Number.isInteger(r.ply)&&r.ply===prev.ply+1&&Number.isFinite(r.y)&&Number.isFinite(prev.y))out.push({...r,y:r.y-prev.y,previous:prev});prev=r}
+ return out;
+}
+export function differenceRows(rows){return consecutivePairs(rows).map(r=>({...r,x:r.x.map((x,i)=>finite(x)&&finite(r.previous.x[i])?x-r.previous.x[i]:NaN)}))}
+export function normalizedError(rmse,reference){return Number.isFinite(rmse)&&reference>0?rmse/reference:null}
+export function directionMetrics(model,rows,keys){
+ const ix=model.keys.map(k=>keys.indexOf(k)),actual=[],pred=[];let valid=0,sign=0,nonzero=0,nonzeroSign=0,flat=0,flatHit=0,yy=0,pp=0,yp=0;
+ for(const r of rows){let p=0,ok=true;for(let i=0;i<ix.length;i++){const x=r.x[ix[i]];if(!finite(x)){ok=false;break}p+=model.coeff[i+1]*x}
+ if(!finite(p))ok=false;if(ok)valid++;else p=0;
+ const y=r.y;actual.push(y);pred.push(p);yy+=y*y;pp+=p*p;yp+=y*p;
+ // A tenth of a pawn is the explicit deadband for directional agreement.
+ const bucket=x=>Math.abs(x)<=.1?0:Math.sign(x),a=bucket(y),b=bucket(p);
+ sign+=Number(a===b);if(a){nonzero++;nonzeroSign+=Number(a===b)}else{flat++;flatHit+=Number(!b)}
+ }
+ let j=0;const result=metrics(rows,()=>pred[j++],true);
+ return {...result,featureCoverage:rows.length?valid/rows.length:0,shapeError:yy?Math.sqrt(actual.reduce((s,y,i)=>s+(y-pred[i])**2,0)/yy):null,cosine:yy&&pp?yp/Math.sqrt(yy*pp):null,directionAccuracy:rows.length?sign/rows.length:null,nonzeroDirectionAccuracy:nonzero?nonzeroSign/nonzero:null,flatAccuracy:flat?flatHit/flat:null,deadband:.1,nonzeroCount:nonzero,flatCount:flat};
+}

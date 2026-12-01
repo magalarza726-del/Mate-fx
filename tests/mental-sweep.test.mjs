@@ -24,3 +24,18 @@ test('Missing properties penalized against zero baseline, coverage explicit',()=
 test('Real chess position extraction exposes all feature identifiers',()=>{
  const fen=new Chess().fen();for(const g of groupsFor()){const x=featuresFor(fen,g);assert.ok(g.keys.every(k=>Object.hasOwn(x,k)),g.id)}
 });
+
+import {consecutivePairs,differenceRows,directionMetrics,normalizedError} from '../assets/lmm/chess/mental-sweep.mjs';
+test('Direction never connects games, mates or filtered gaps',()=>{
+ const rows=[{gameId:'a',ply:0,y:0,x:[0]},{gameId:'a',ply:1,y:2,x:[4]},{gameId:'a',ply:3,y:5,x:[6]},{gameId:'a',ply:4,y:4,x:[4]},{gameId:'b',ply:5,y:10,x:[20]},{gameId:'b',ply:6,y:11,x:[NaN]}];
+ const d=differenceRows(rows);assert.deepEqual(d.map(r=>[r.gameId,r.ply,r.y]),[['a',1,2],['a',4,-1],['b',6,1]]);assert.deepEqual(d.slice(0,2).map(r=>r.x[0]),[4,-2]);assert.ok(Number.isNaN(d[2].x[0]));
+ const m=directionMetrics({keys:['a'],coeff:[0,.5]},d,['a']);assert.equal(m.featureCoverage,2/3);assert.ok(Math.abs(m.shapeError-Math.sqrt(1/6))<1e-9);
+});
+test('Direction coefficients are calibrated in training; zero intercept, correct magnitude and sign',()=>{
+ const rows=Array.from({length:100},(_,i)=>({gameId:'a',ply:i,y:3+i%7*.5,x:[2*(3+i%7*.5)+20]}));
+ const d=differenceRows(rows),sc=trainingScales(d,1),s=statistics(d,sc),m=fitCombination(s,s,[0],sc,'direction');
+ assert.deepEqual(m.coeff,[0,.5]);assert.ok(m.validationRMSE<1e-6);
+ const v=directionMetrics({keys:['a'],coeff:m.coeff},d,['a']);assert.ok(v.shapeError<1e-9);assert.ok(Math.abs(v.cosine-1)<1e-9);assert.equal(v.directionAccuracy,1);
+ const inverse=directionMetrics({keys:['a'],coeff:[0,-.5]},d,['a']);assert.ok(Math.abs(inverse.shapeError-2)<1e-9);assert.ok(inverse.cosine<-.99);
+ assert.equal(normalizedError(2,2),1);
+});
