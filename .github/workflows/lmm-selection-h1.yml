@@ -1,0 +1,134 @@
+name: LMM Selección H1 - ranking de jugadas legales
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-selection-h1.yml']
+permissions:
+  contents: write
+concurrency:
+  group: lmm-selection-h1
+  cancel-in-progress: false
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess
+      - run: python -m py_compile scripts/selection_h1.py
+      - run: python scripts/selection_h1.py select
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h1-parents
+          path: work/selection-h1/selection.json
+  evaluate:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h1-parents
+          path: work/selection-h1
+      - name: Stockfish exacto de OmegaZero
+        run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/selection_h1.py evaluate --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h1-eval-${{ matrix.shard }}
+          path: work/selection-h1/shard-*.json
+  merge-data:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-chess
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h1-parents
+          path: work/selection-h1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: selection-h1-eval-*
+          path: work/selection-h1
+          merge-multiple: true
+      - run: python scripts/selection_h1.py merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h1-dataset
+          path: work/selection-h1/dataset.json
+  research:
+    needs: merge-data
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        group: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/selection-ranking.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h1-dataset
+          path: work/selection-h1
+      - run: node --max-old-space-size=4096 scripts/run-selection-h1.mjs run ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h1-rank-${{ matrix.group }}
+          path: work/selection-h1/rank-*.json
+  publish:
+    needs: research
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: selection-h1-rank-*
+          path: work/selection-h1
+          merge-multiple: true
+      - run: node scripts/run-selection-h1.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selection-h1-results
+          path: |
+            assets/lmm/chess/corpus/selection-h1-summary.json
+            work/selection-h1/ranking.csv
+      - run: |
+          git config user.name "LMM selection automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/selection-h1-summary.json
+          git commit -m "Publish verified LMM selection H1 ranking"
+          git pull --rebase origin main
+          git push origin main

@@ -211,7 +211,7 @@ async function openResearch(initialMode='direction',initialDepth=1){
  const research=select([['direction','Dirección de Stockfish · forma y cambios'],['module','Módulo de Stockfish · valores originales']],researchMode(initialMode));
  const depth=select([['1','1 · jugada propia (recomendado)'],['2','2 · jugada propia y respuesta rival']],String(normalizeDepth(initialDepth)));
  const opts=node('div',undefined,'chess-controls');opts.append(label('Modo de investigación',research),label('Profundidad (semijugadas)',depth),label('Qué investigar',scope),label('Número máximo de variables',max));body.append(opts);
- const nav=node('div',undefined,'chess-controls');nav.append(button('Barrido lineal exhaustivo (actual)',()=>{}),button('47 métodos LMM · matrices / E-COM / curvas',()=>openApproxResearch(research.value,+depth.value)),button('Generador avanzado y matrices personalizadas',()=>openAdvancedResearch(research.value,+depth.value)));nav.firstChild.disabled=true;body.append(nav);
+ const nav=node('div',undefined,'chess-controls');nav.append(button('Barrido lineal exhaustivo (actual)',()=>{}),button('47 métodos LMM · matrices / E-COM / curvas',()=>openApproxResearch(research.value,+depth.value)),button('Generador avanzado y matrices personalizadas',()=>openAdvancedResearch(research.value,+depth.value)));nav.append(button('Selección de Stockfish · Ranking H1',()=>openSelectionResearch()));nav.firstChild.disabled=true;body.append(nav);
  const advanced=node('details');advanced.append(node('summary','Opciones avanzadas'));const perspective=select([['both','Ambas perspectivas'],['signed','Matriz firmada'],['difference','Diferencia de propiedades por bando']],'both');advanced.append(label('Perspectiva matricial',perspective),button('Abrir investigación manual',()=>openAdvancedResearch(research.value,+depth.value)),button('Investigación clásica de una partida (módulo)',()=>{dlg.close();window.__lmmTools?.openResearch?.()}));body.append(advanced);
  const method=node('p');body.append(method);
  const describe=()=>{depth.disabled=research.value!=='direction';method.textContent=research.value==='direction'?'Dirección: ajustar las variaciones ΔS = S(t) − S(t−'+depth.value+') con una función universal sin constante. Ranking por error normalizado de forma. No se unen partidas ni se saltan mates/FEN excluidos.':'Módulo: método original de valores con signo; combinación lineal con o sin constante y ranking por RMSE. Se evalúan todas las posiciones numéricas utilizables.'};describe();
@@ -318,3 +318,28 @@ async function openApproxResearch(initialMode='direction',initialDepth=1){
 window.__lmmChess={openData,openResearch};
 window.addEventListener('gmr:project-switched',()=>{epoch++;runGeneration++;fetchingResearch=false;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
 if(active())startProject().catch(console.error);
+
+async function openSelectionResearch(){
+ if(!active())return;
+ const dlg=dialog('lmm-chess-selection','Investigación · Selección de Stockfish H1'),body=section(dlg);
+ // Close the previous research dialog before opening this one.
+ const prev=$('lmm-chess-research');if(prev?.open)prev.close();
+ if(!dlg.open)dlg.showModal();
+ body.replaceChildren(node('h3','Ranking H1 · todas las jugadas legales'),node('p','Las funciones evalúan la posición después de cada jugada propia. Stockfish analiza cada alternativa legal con presupuesto fijo. Se ajusta pérdida logística por pares en entrenamiento; se eligen finalistas por Top 1 en validación. No se usa el conjunto de prueba para elegir funciones.'));
+ const actions=node('div',undefined,'chess-controls'),status=node('p','Cargando resultados…'),out=node('section');
+ const workflow=node('a','Ver simulación oficial en GitHub Actions');workflow.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/lmm-selection-h1.yml';workflow.target='_blank';workflow.rel='noopener noreferrer';
+ body.append(actions,workflow,status,out);
+ const reload=async()=>{out.replaceChildren();status.textContent='Consultando resultados…';try{
+  const m=await loadIndex();let data=null;for(const base of [root,remoteRoot]){try{const r=await fetch(new URL('selection-h1-summary.json',base),{cache:'no-cache'});if(r.ok){const x=await r.json();if(x.schema==='lmm-selection-h1'&&x.config.depth===1&&x.corpusIdentity===corpusIdentity(m)){data=x;break}}}catch{}}
+  if(!data){status.textContent='La simulación aún no ha publicado resultados para este corpus. Consulta la ejecución oficial.';return}
+  status.textContent='Resultado publicado · '+data.tested+' combinaciones examinadas · '+data.valid+' válidas';
+  out.append(node('p',data.reference.engine+' · '+data.reference.nodesPerMove+' nodos por jugada legal · '+data.reference.skipped+' partidas excluidas por duplicación o falta de posiciones.'));
+  out.append(table(['Partición','Posiciones','Jugadas legales'],Object.entries(data.counts).map(([k,v])=>[k,v.positions,v.moves])));
+  const metric=(x)=>[pct(x.top1),pct(x.top3),pct(x.top5),fmt(x.spearman),fmt(x.kendall),fmt(x.cpLoss),pct(x.coverage)];
+  out.append(node('h3','Referencias en prueba'),table(['Referencia','Top 1','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],Object.entries(data.baseline.test).map(([k,v])=>[k,...metric(v)])));
+  out.append(node('h3','Mejores funciones por tipo y número de variables'),table(['Grupo','N','Método','Variables','Top 1 val.','Top 1 prueba','Top 3','Top 5','Spearman','Kendall','Pérdida cp','Cobertura'],data.best.flatMap(b=>b.leaders.slice(0,1).map(e=>[e.group,e.k,e.methodName,e.keys.join(' + '),pct(e.validation.top1),...metric(e.test)]))));
+  for(const b of data.best){const e=b.leaders[0];if(!e)continue;out.append(node('h3',e.group+' · '+e.k+' variable(s)'),node('pre',e.formula));for(const c of e.components)out.append(node('p',c.name+' · '+c.latex+' · desplazamientos '+c.inputShift+', '+c.outputShift))}
+  const exports=node('div',undefined,'chess-controls');exports.append(button('JSON resultados',()=>download('LMM-seleccion-H1.json',data)),button('CSV ranking',()=>{const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';const rows=[['grupo','método','variables','ecuación','Top1 val','Top1 prueba','Top3 prueba','Top5 prueba','Spearman','Kendall','pérdida cp','cobertura','componentes'],...data.leaders.map(e=>[e.group,e.methodName,e.keys.join('+'),e.formula,e.validation.top1,e.test.top1,e.test.top3,e.test.top5,e.test.spearman,e.test.kendall,e.test.cpLoss,e.test.coverage,JSON.stringify(e.components)])];download('LMM-seleccion-H1.csv',rows.map(r=>r.map(esc).join(';')).join('\n'))}));out.append(exports);
+ }catch(e){status.textContent=e.message}};
+ actions.append(button('Actualizar resultados',reload),button('Volver a Dirección / Módulo',()=>{dlg.close();openResearch()}));await reload();
+}

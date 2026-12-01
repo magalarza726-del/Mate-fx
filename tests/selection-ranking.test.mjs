@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {positionMetrics,reference,utility,material,rankScores} from '../assets/lmm/chess/selection-ranking.mjs';
+const p={side:1,candidates:[{cp:100},{cp:0},{cp:-100},{cp:-200}]};
+test('perfect ranking',()=>{const m=positionMetrics(p,[4,3,2,1]);assert.equal(m.top1,1);assert.equal(m.cpLoss,0);assert.equal(m.kendall,1);assert.equal(m.spearman,1)});
+test('random ties and top k',()=>{const m=positionMetrics(p,[0,0,0,0]);assert.equal(m.top1,.25);assert.equal(m.top3,.75);assert.equal(m.top5,1);assert.equal(m.cpLoss,150);assert.equal(m.kendall,0)});
+test('reverse and black perspective',()=>{assert.equal(positionMetrics(p,[1,2,3,4]).kendall,-1);assert.equal(positionMetrics({...p,side:-1},[1,2,3,4]).top1,1)});
+test('invalid scores receive random fallback',()=>{const m=positionMetrics(p,[NaN,0,0,0]);assert.equal(m.coverage,0);assert.equal(m.top1,.25)});
+test('mate separate from centipawns',()=>{const pos={side:1,candidates:[{mate:2},{cp:900},{mate:-1}]};const m=positionMetrics(pos,[1,2,0]);assert.equal(m.cpLoss,null);assert.equal(m.mateMiss,1);assert.ok(reference({mate:2},1)>reference({mate:3},1));assert.ok(reference({mate:-3},1)>reference({mate:-1},1));assert.equal(utility({terminal:'mate'},-1,NaN),1e6)});
+test('multiple best candidates and rank ties',()=>{const m=positionMetrics({side:1,candidates:[{cp:5},{cp:5},{cp:0},{cp:0}]},[1,1,1,1]);assert.equal(m.top1,.5);assert.equal(m.top3,1);assert.deepEqual(rankScores([1,1,2]),[1.5,1.5,3])});
+test('material signed',()=>assert.equal(material('8/8/8/8/8/8/1P6/1q6 w - - 0 1'),-8));
