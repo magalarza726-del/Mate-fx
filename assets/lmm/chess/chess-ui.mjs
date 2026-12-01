@@ -5,6 +5,8 @@ const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefi
 const active=()=>window.__gmrActiveProject?.().kind==='chess';
 const project=()=>window.__gmrActiveProject?.().id||'chess';
 const root=new URL('./corpus/',import.meta.url);
+const remoteRoot=new URL('https://raw.githubusercontent.com/magalarza726-del/Mate-fx/main/assets/lmm/chess/corpus/');
+let corpusRoot=root;
 let index=null,selected=null,game=null,worker=null,last=null,epoch=0,loading=null,origin='pilot',pilotScores=null,runGeneration=0;
 const cache=new Map();
 const evaluated=()=>origin==='pilot-evaluated'||origin==='local'||origin==='packaged';
@@ -33,7 +35,7 @@ function validateManifest(m){if(!Array.isArray(m?.games)||!m.engine?.name||!Numb
 async function loadIndex(){
  if(index)return index;if(loading)return loading;
  loading=(async()=>{try{const local=await stored('corpus');if(local){validateManifest(local);origin='local';return index=local}}catch(e){console.warn(e)}
- try{const r=await fetch(new URL('manifest.json',root));if(r.ok){const raw=await r.json();if(raw.status!=='pending'){const m=validateManifest(raw);if(m.games.length){origin='packaged';return index=m}}}}catch(e){console.warn(e)}
+ for(const base of [root,remoteRoot])try{const r=await fetch(new URL('manifest.json',base),{cache:'no-cache'});if(r.ok){const raw=await r.json();if(raw.status!=='pending'){const m=validateManifest(raw);if(m.games.length){corpusRoot=base;origin='packaged';return index=m}}}}catch(e){console.warn(e)}
  try{const r=await fetch(new URL('pilot-evaluated.json',root),{cache:'no-cache'});if(r.ok){const data=await r.json();
  if(data.status!=='evaluated-pilot'||!data.engine?.name||data.engine.perspective!=='white'||!Number.isInteger(data.engine.nodes)||data.engine.nodes<=0||data.games?.length!==pilot.length)throw Error('Piloto inválido');
  const scores=new Map(data.games.map(g=>[g.id,g.scores]));
@@ -46,7 +48,7 @@ async function loadGame(id){
  if(cache.has(id))return cache.get(id);const m=await loadIndex(),entry=m.games.find(g=>g.id===id);if(!entry)throw Error('Partida no encontrada');
  let data;if(origin==='pilot'||origin==='pilot-evaluated'){const timeline=buildTimelineFromPgn(entry.pgn,entry.white+' vs '+entry.black);const scores=pilotScores?.get(id);data={...entry,engine:m.engine,positions:timeline.positions.map((p,i)=>{const r=scores?.[i];return {...p,cp:r?.[0]??null,mate:r?.[1]??null,depth:r?.[2]??null,nodes:r?.[3]??null,winner:r?.[4]??null,terminal:r?.[5]??false}})}}
  else if(entry.positions)data=validateGame(entry);
- else{if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('ID inválido');const r=await fetch(new URL('games/'+id+'.json',root));if(!r.ok)throw Error('No se pudo cargar '+id);data=validateGame({...entry,...await r.json()})}
+ else{if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('ID inválido');const r=await fetch(new URL('games/'+id+'.json',corpusRoot));if(!r.ok)throw Error('No se pudo cargar '+id);data=validateGame({...entry,...await r.json()})}
  if(origin!=='pilot'&&JSON.stringify(data.engine)!==JSON.stringify(m.engine))throw Error('Configuración de Stockfish no coincide: '+id);
  if(cache.size>=25)cache.delete(cache.keys().next().value);cache.set(id,data);return data;
 }
@@ -90,6 +92,7 @@ async function openData(){
  }
  choices.onchange=async()=>{try{await choose(choices.value);render()}catch(e){detail.replaceChildren(node('p',e.message))}};render();
  const imp=node('input');imp.type='file';imp.accept='.json,application/json';imp.onchange=async()=>{try{const m=validateManifest(JSON.parse(await imp.files[0].text()));for(const g of m.games){validateGame(g);if(JSON.stringify(g.engine)!==JSON.stringify(m.engine))throw Error('Motor no uniforme: '+g.id)}await storeCorpus(m);cache.clear();pilotScores=null;index=m;origin='local';last=null;runGeneration++;if(worker){worker.terminate();worker=null}game=null;selected=null;await startProject();await openData()}catch(e){alert('Importación rechazada: '+e.message)}};
+ body.append(node('p','Para comprobar el estado del corpus definitivo: '+(origin==='packaged'||origin==='local'?'cargado':'piloto disponible; corpus definitivo aún no publicado')));
  body.append(node('h3','Importar corpus evaluado'),node('p','Archivo corpus.json generado con el preparador de LMM. Los datos se almacenan en IndexedDB, no en localStorage.'),imp);
  }catch(e){body.replaceChildren(node('p',e.message))}
 }
@@ -135,7 +138,7 @@ function renderResult(result,out){
  result.projectId=project();out.replaceChildren(node('h3','Mejor función'),node('pre',result.formula),node('p','Complejidad: '+result.model.terms.length+' términos · '+(result.elapsedMs/1000).toFixed(1)+' s · búsqueda sobre muestras, métricas finales sobre conjuntos completos.'));
  const keys=['mae','rmse','max','r2','pearson','spearman','sign','coverage'];out.append(table(['Conjunto','Partidas','Posiciones',...keys],['train','validation','test'].map(k=>[k,result.groups[k].length,result[k]?.n,...keys.map(x=>Number.isFinite(result[k]?.[x])?result[k][x].toFixed(4):null)])));
  if(result.baselines){const names={zero:'Constante cero',trainMean:'Media de entrenamiento',material:'Balance material'};const obj=result.config.objective;const ref=Object.entries(result.baselines.validation||{}).filter(([k,v])=>Number.isFinite(v?.[obj])).sort((a,b)=>a[1][obj]-b[1][obj])[0];if(ref){const improved=result.validation?.[obj]<ref[1][obj];out.append(node('p',improved?'Supera la mejor referencia en validación.':'No supera la mejor referencia en validación: '+names[ref[0]]+'. No considerar el modelo mejor solo por su complejidad.','chess-note'))}out.append(node('h3','Modelos de referencia'),table(['Modelo','MAE validación','MAE prueba','RMSE prueba','R² prueba'],Object.entries(result.baselines.test||{}).map(([k,v])=>[names[k]||k,result.baselines.validation?.[k]?.mae?.toFixed(4)??null,...['mae','rmse','r2'].map(x=>Number.isFinite(v?.[x])?v[x].toFixed(4):null)])))}
- const a=node('div',undefined,'chess-controls');a.append(button('Mostrar aproximación',()=>plotResult(result)),button('Exportar modelo y métricas JSON',()=>download('lmm-chess-model.json',result)),button('Descargar informe PDF',async()=>{try{const {exportChessPdf}=await import('./chess-report.mjs');await exportChessPdf(result)}catch(e){alert(e.message)}}),button('Exportar informe Markdown',()=>download('lmm-chess-report.md','# LMM · Investigación de ajedrez\n\n'+result.formula+'\n\nMotor: '+result.engine.name+'; nodos: '+result.engine.nodes+'\n\n'+['train','validation','test'].map(k=>k+': '+JSON.stringify(result[k])).join('\n\n')+'\n\nConfiguración: '+JSON.stringify(result.config)+'\n\nParticiones: '+JSON.stringify(result.groups))));
+ const a=node('div',undefined,'chess-controls');const arena=node('a','Abrir Arena LMM en OmegaZero');arena.href='https://magalarza726-del.github.io/OmegaZero/lmm-arena.html';arena.target='_blank';arena.rel='noopener noreferrer';a.append(arena);a.append(button('Mostrar aproximación',()=>plotResult(result)),button('Exportar modelo y métricas JSON',()=>download('lmm-chess-model.json',result)),button('Descargar informe PDF',async()=>{try{const {exportChessPdf}=await import('./chess-report.mjs');await exportChessPdf(result)}catch(e){alert(e.message)}}),button('Exportar informe Markdown',()=>download('lmm-chess-report.md','# LMM · Investigación de ajedrez\n\n'+result.formula+'\n\nMotor: '+result.engine.name+'; nodos: '+result.engine.nodes+'\n\n'+['train','validation','test'].map(k=>k+': '+JSON.stringify(result[k])).join('\n\n')+'\n\nConfiguración: '+JSON.stringify(result.config)+'\n\nParticiones: '+JSON.stringify(result.groups))));
  if(result.model.mode==='transform'){const p=select(PROPERTIES,result.model.property);a.append(label('Otra propiedad de la misma F(A)',p),button('Graficar propiedad',()=>plotResult(result,p.value)),button('Exportar propiedades',()=>download('lmm-transform-properties.json',modelSeries(result.model,game).transformed)))}
  out.append(a);
 }

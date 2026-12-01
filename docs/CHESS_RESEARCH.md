@@ -30,3 +30,6 @@ Las nueve matrices admiten modo firmado original o diferencia de propiedades de 
 
 ## Ampliaciones
 Constructor personalizado A = sum(w_i A_i), pesos entre -100 y 100, nueve matrices base; la receta se exporta con el modelo. PDF descargable con metodología, ecuación, métricas, gráfico y particiones. Evaluador portable valida JSON y escoge jugada legal por búsqueda de una semijugada; no ejecuta código del archivo.
+## Corpus definitivo automatizado
+El flujo chess-corpus.yml recopila PGN por la API oficial de Lichess y evalúa 20 lotes con 100.000 nodos por posición. Publica solo tras comprobar las cuotas y la uniformidad de las evaluaciones. Si Pages todavía sirve una copia anterior, LMM consulta el manifiesto del repositorio público y carga sus archivos de la misma ubicación. La adquisición y evaluación son trabajos de GitHub Actions; su éxito no se presume. La selección se basa en los títulos de las etiquetas de los PGN y no en Elo.
+Arena de comparación: https://magalarza726-del.github.io/OmegaZero/lmm-arena.html . Importar el JSON generado por LMM; dos modelos o contra Stockfish, colores alternados y aperturas emparejadas. Límite de jugadas = no concluida, no tablas.
