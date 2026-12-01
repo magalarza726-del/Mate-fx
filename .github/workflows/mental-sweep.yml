@@ -1,0 +1,58 @@
+name: Barrido universal LMM (1000 partidas)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mental-sweep.yml']
+permissions:
+  contents: write
+concurrency:
+  group: lmm-mental-sweep
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --max-old-space-size=4096 scripts/run-mental-sweep.mjs run ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-group-${{ matrix.group }}
+          path: work/mental-sweep/${{ matrix.group }}.json
+  publish:
+    needs: sweep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mental-group-*
+          path: work/mental-sweep
+          merge-multiple: true
+      - run: node scripts/run-mental-sweep.mjs merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mental-sweep-complete
+          path: assets/lmm/chess/corpus/mental-sweep-3.json
+      - run: |
+          git config user.name "LMM research automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/mental-sweep-3.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish universal mental sweep on verified 1000-game corpus"
+          git pull --rebase origin main
+          git push origin main

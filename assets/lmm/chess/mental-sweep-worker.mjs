@@ -5,7 +5,8 @@ self.onmessage=async({data:d})=>{
  if(d.type==='pause'){pause=true;return}if(d.type==='resume'){pause=false;return}if(d.type==='stop'){stop=true;return}if(d.type!=='run'||running)return;
  running=true;pause=stop=false;
  try{
- const started=performance.now(),max=Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),families=groupsFor(d.config.scope,d.config.perspective),{groups,rows}=partitionAllGames(d.games);
+ const started=performance.now(),max=Math.max(1,Math.min(4,Math.trunc(d.config.maxVariables)||3)),families=groupsFor(d.config.scope,d.config.perspective).filter(g=>!d.config.groupId||g.id===d.config.groupId),{groups,rows}=partitionAllGames(d.games);
+ if(!families.length)throw Error('Grupo de barrido desconocido');
  if(Object.values(rows).some(r=>!r.length))throw Error('No hay suficientes posiciones en las tres particiones.');
  const total=families.reduce((s,g)=>s+Array.from({length:max},(_,i)=>choose(g.keys.length,i+1)).reduce((a,b)=>a+b,0),0);
  const result={schema:'lmm-mental-sweep',version:1,config:{...d.config,maxVariables:max,objective:'RMSE',family:'linear affine, rounded mental coefficients'},counts:Object.fromEntries(Object.entries(rows).map(([k,r])=>[k,{positions:r.length,games:groups[k].length}])),partitions:Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v.map(g=>g.id)])),baseline:Object.fromEntries(Object.entries(rows).map(([k,r])=>[k,{rmse:Math.sqrt(r.reduce((s,x)=>s+x.y*x.y,0)/r.length),mae:r.reduce((s,x)=>s+Math.abs(x.y),0)/r.length}])),totalPositions:d.games.reduce((s,g)=>s+g.positions.length,0),totalGames:d.games.length,groups:[],tested:0,valid:0};

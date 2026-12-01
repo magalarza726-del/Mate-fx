@@ -214,6 +214,13 @@ async function openResearch(){
  worker.postMessage({type:'run',games,config});
  }catch(e){if(myToken!==runGeneration)return;fetchingResearch=false;status.textContent=e.message;run.disabled=false;pauseBtn.disabled=stopBtn.disabled=true}});
  run.disabled=!evaluated();pauseBtn.disabled=stopBtn.disabled=true;actions.append(run,pauseBtn,stopBtn);
+ const published=button('Cargar barrido de referencia',async()=>{if(worker||fetchingResearch)return;published.disabled=true;try{let data=null;for(const base of [root,remoteRoot]){try{const res=await fetch(new URL('mental-sweep-3.json',base),{cache:'no-cache'});if(res.ok){const value=await res.json();if(value.schema==='lmm-mental-sweep'&&value.totalGames===1000&&value.tested===17041&&value.corpusIdentity===corpusIdentity(m)&&sameEngine(value.engine,m.engine)){data=value;break}}}catch{}}
+ if(!data)throw Error('El barrido de referencia aún no está publicado para este corpus. Puedes ejecutar tu propio barrido.');
+ if(!active()||worker||fetchingResearch)return;renderSweep(data,out);status.textContent='Barrido de referencia cargado';await storeValue('sweep:'+project()+':'+origin,data);
+ }catch(e){status.textContent=e.message}finally{published.disabled=false}});
+ published.disabled=origin.startsWith('pilot');actions.append(published);
+ const workflowLink=node('a','Ver ejecución de referencia');workflowLink.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/mental-sweep.yml';workflowLink.target='_blank';workflowLink.rel='noopener noreferrer';body.append(workflowLink);
+
  if(!evaluated())status.textContent='No hay evaluaciones disponibles.';
  try{const saved=await stored('sweep:'+project()+':'+origin);if(saved&&saved.corpusIdentity===corpusIdentity(m)&&sameEngine(saved.engine,m.engine)&&!fetchingResearch&&!worker)renderSweep(saved,out)}catch(e){console.warn(e)}
  }catch(e){body.replaceChildren(node('p',e.message))}
