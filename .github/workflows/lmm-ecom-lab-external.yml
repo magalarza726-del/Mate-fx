@@ -1,0 +1,124 @@
+name: E-COM laboratorio - validación externa congelada
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-ecom-lab-external.yml']
+  workflow_run:
+    workflows: ['E-COM laboratorio - ablación, pesos, H1-H7 y torneos']
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: ecom-lab-external
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_run'
+        with:
+          name: lab-results
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - run: node --max-old-space-size=4096 scripts/run-ecom-lab-external.mjs run ${{ matrix.shard }} ${{ github.event_name == 'workflow_run' && 'final' || 'frozen' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-external-${{ matrix.shard }}
+          path: work/ecom-lab-external/external-lab-*.json
+  publish:
+    needs: research
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: external-labelled
+          run-id: 46672036581
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-mental
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-3-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecom-v2-tune-4-advanced
+          run-id: 46671623349
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_run'
+        with:
+          name: lab-results
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/ecom-lab-external
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab-external-*
+          merge-multiple: true
+          path: work/ecom-lab-external
+      - run: node scripts/run-ecom-lab-external.mjs merge 0 ${{ github.event_name == 'workflow_run' && 'final' || 'frozen' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-external-summary
+          path: assets/lmm/chess/corpus/ecom-lab-external-*.json
+      - run: |
+          git config user.name "LMM external lab"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/ecom-lab-external-*.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish frozen external E-COM evaluation"
+          git pull --rebase origin main
+          git push origin main
