@@ -58,7 +58,7 @@ if (['mate','prime'].includes(document.body.dataset.gmrLab)) {
     if(!data?.headers?.length||!Array.isArray(data.rows))throw Error('El archivo no tiene encabezados.');
     dataset=data;
     $('ds-filename').textContent=`${data.sheet||data.filename}: ${data.rows.length} filas`;
-    $('ds-filename').title=data.source?data.source+' · pág. '+data.pages.join(', '):data.filename;
+    $('ds-filename').title=data.source?data.source+(Array.isArray(data.pages)?' · pág. '+data.pages.join(', '):''):data.filename;
     for(const id of ['ds-x','ds-y']){
       const select=$(id);select.disabled=false;select.replaceChildren();
       data.headers.forEach((name,i)=>{const opt=document.createElement('option');opt.value=i;opt.textContent=name;select.add(opt)})
@@ -77,7 +77,7 @@ if (['mate','prime'].includes(document.body.dataset.gmrLab)) {
     if(lab==='prime' && document.body.dataset.graphEngine==='desmos' && points.length) plot();
     if (options.notify !== false) window.dispatchEvent(new CustomEvent('gmr:dataset-imported',{detail:{lab,dataset:data}}));
   }
-  window.addEventListener('lmm:example-opened',()=>{if(dataset?.source){fit();status('Tabla de ejemplo: '+dataset.source+' · pág. '+dataset.pages.join(', ')+(dataset.note?' · '+dataset.note:''));}});
+  window.addEventListener('lmm:example-opened',()=>{if(dataset?.source){fit();status('Tabla de ejemplo: '+dataset.source+(Array.isArray(dataset.pages)?' · pág. '+dataset.pages.join(', '):'')+(dataset.note?' · '+dataset.note:''));}});
   window.addEventListener('lmm:chess-dataset',e=>{
     if(lab!=='prime'||window.__gmrActiveProject?.().kind!=='chess')return;
     if(!e.detail?.dataset){resetDataset();return}

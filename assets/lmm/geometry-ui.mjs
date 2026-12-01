@@ -49,7 +49,7 @@ function expressionList(){
 function removeGenerated(){
  // Limpia también las tablas y la función de versiones anteriores.
  const ids=new Set([...rows,'__lmm_source',...expressionList()
-  .map(e=>String(e.id||'')).filter(id=>id.startsWith('__lmm_'))]);
+  .map(e=>String(e.id||'')).filter(id=>id.startsWith('__lmm_geometry_')||id==='__lmm_source')]);
  rows=[];
  for(const id of ids)try{calc.removeExpression({id})}catch(_){}
 }
@@ -93,7 +93,7 @@ function updateReadout(models){
    '<span>Q = ('+number(g.q[0])+', '+number(g.q[1])+')</span>'+
    '<span>x · f(x) = '+number(g.product)+'</span>'+
    '<span>Área orientada: '+number(g.area)+'</span>'+
-   (modeInfo().kind==='circles'?'<span>Radios circulares: '+number(g.radiusPlus)+' / '+number(g.radiusMinus)+'</span>':'')+
+   (modeInfo().kind==='circles'?(modeInfo().angle===0?'<span>Radio: '+number(Math.abs(g.fx-g.x)/2)+'</span>':'<span>Semiejes: '+number(Math.abs(g.x))+' / '+number(Math.abs(g.fx))+'</span>'):'')+
    '<span>Distancias al cuadrado: d+² = '+number(g.dPlus2)+', d−² = '+number(g.dMinus2)+'</span>';
  }).join('<hr>');
 }

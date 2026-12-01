@@ -30,25 +30,18 @@ test('Triangular 0° y 90° reutilizan exactamente la geometría de Mate-fx',()=
  assert.ok(bounds.left<0&&bounds.right>0&&bounds.top>=16);
 });
 
-test('Circular 0° y 90° producen arcos de circunferencia exacta, no elipses',()=>{
+test('Curvas originales: circunferencia a 0° y cuartos de elipse a 90°',()=>{
  const model=geometryForExpression({expression:'x^2',xMin:4,xMax:4,angle:90});
- const circle0=geometryPaths(model,'circle0',72)[0].points;
- assert.deepEqual(circle0[0],[4,0]);
- assert.ok(Math.abs(circle0.at(-1)[0]-16)<1e-10);
- assert.ok(Math.abs(circle0[36][0]-10)<1e-10);
- assert.ok(Math.abs(Math.abs(circle0[36][1])-6)<1e-10);
- const circle90=geometryPaths(model,'circle90',72)[0].points;
- assert.deepEqual(circle90[0],[4,0]);
- assert.ok(Math.abs(circle90.at(-1)[0])<1e-10);
- assert.ok(Math.abs(circle90.at(-1)[1]-16)<1e-10);
- const center=[2,8],radius=Math.hypot(4-0,0-16)/2;
- for(const p of circle90){
-  assert.ok(Math.abs(Math.hypot(p[0]-center[0],p[1]-center[1])-radius)<1e-8);
- }
- const bounds=boundsForGeometry(model,'circle90');
- assert.ok(bounds.left<=-6&&bounds.top>=16);
+ const circle=geometryPaths(model,'circle0',72);
+ assert.equal(circle.length,2);
+ for(const path of circle){for(const [x,y] of path.points)assert.ok(Math.abs((x-10)**2+y*y-36)<1e-8)}
+ assert.ok(circle[0].points[36][1]>0&&circle[1].points[36][1]<0);
+ const ellipse=geometryPaths(model,'circle90',72);
+ for(const path of ellipse){for(const [x,y] of path.points)assert.ok(Math.abs(x*x/16+y*y/256-1)<1e-8);
+ assert.ok(Math.abs(path.points.at(-1)[0])<1e-10);assert.equal(path.points.at(-1)[1],16)}
+ assert.ok(ellipse[0].points[0][0]>0&&ellipse[1].points[0][0]<0);
+ assert.ok(boundsForGeometry(model,'circle90').top>=16);
 });
-
 test('El incremento Δx acepta valores decimales, extremos decimales y no acumula error',()=>{
  const settings={expression:'2x+sin(x)',xMin:1.1,xMax:2.1,step:0.25,angle:90,selectedX:1.6};
  const model=geometryForExpression(settings);

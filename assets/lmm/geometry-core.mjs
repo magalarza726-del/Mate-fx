@@ -1,9 +1,9 @@
 /**
  * Laboratorio Matemático de Miguel: cinco vistas sobre una sola calculadora.
  * Las construcciones triangulares reutilizan la geometría original de Mate-fx;
- * las circulares emplean semicírculos verdaderos construidos sobre una cuerda.
+ * las curvas recuperan los círculos y cuartos de elipse originales.
  */
-import {evalGeometry,straightTrianglePoints} from '../matefx/src/geometry.js';
+import {evalGeometry,straightTrianglePoints,curvedPoints} from '../matefx/src/geometry.js';
 import {compileExpression} from '../matefx/src/math.js';
 
 export const MAX_GEOMETRY_LINES=150;
@@ -15,9 +15,9 @@ export const LMM_MODES=Object.freeze([
  {id:'triangle90',name:'Triangular a 90°',kind:'triangles',angle:90,
   description:'Triángulos mediante los tres puntos de la construcción original a 90°.'},
  {id:'circle0',name:'Circular a 0°',kind:'circles',angle:0,
-  description:'Semicírculos verdaderos con las cuerdas definidas por los ejes a 0°.'},
+  description:'Circunferencia original con diámetro |f(x)−x| y centro ((x+f(x))/2,0).'},
  {id:'circle90',name:'Circular a 90°',kind:'circles',angle:90,
-  description:'Arcos circulares verdaderos entre ±x y Q=(0,f(x)); no elipses.'}
+  description:'Dos cuartos de elipse originales entre ±x y Q=(0,f(x)).'}
 ]);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const finitePoint=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y);
@@ -104,13 +104,7 @@ export function geometryPaths(model,mode='triangle90',samples=72){
   const source=model.geometries[i];
   const g=source.angleDeg===info.angle?source:evalGeometry(source.x,source.fx,info.angle);
   const shapes=info.kind==='triangles'?[straightTrianglePoints(g)]:
-   info.angle===0?[
-    circularArc({x:g.x,y:0},{x:g.fx,y:0},1,samples),
-    circularArc({x:-g.x,y:0},{x:-g.fx,y:0},-1,samples)
-   ]:[
-    circularArc({x:g.x,y:0},{x:0,y:g.fx},1,samples),
-    circularArc({x:-g.x,y:0},{x:0,y:g.fx},-1,samples)
-   ];
+   [curvedPoints(g,1,samples),curvedPoints(g,-1,samples)];
   shapes.forEach((points,branch)=>{
    const valid=points.filter(finitePoint);
    if(valid.length>1)out.push({id:'__lmm_geometry_'+i+'_'+branch,

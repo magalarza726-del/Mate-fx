@@ -31,3 +31,10 @@ test('Synthetic scalar fit and matrix transform',()=>{
  const data=prepare(states,cfg),model=candidate(data,cfg,seeded(),0,null);
  assert.ok(model);assert.equal(transformedSeries(model,data).length,data.length);
 });
+
+test('Fixed split independent of search seed, selected families honored and E redundant',()=>{
+ const c=normalizeConfig({mode:'variables',seed:9,variables:['K','U','E','x13'],families:['square']});
+ assert.equal(c.splitSeed,28411);assert.deepEqual(c.variables,['K','U','x13']);
+ const rows=Array.from({length:12},(_,i)=>({y:i*i,features:{K:i,U:i,x13:i}}));
+ const m=candidate(rows,c,seeded(),0,null);assert.equal(m.terms[0].kind,'square');
+});
