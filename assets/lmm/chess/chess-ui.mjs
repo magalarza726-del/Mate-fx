@@ -165,14 +165,16 @@ function renderResult(result,out){
 
 const groupLabel=g=>g.kind==='variables'?'E-COM · variables ajedrecísticas':(RULE_NAMES[g.rule]||g.rule)+' · '+(g.orientation==='difference'?'Blancas − negras':'Matriz firmada');
 const fmt=v=>Number.isFinite(v)?v.toFixed(4):'—';
+const pct=v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—';
 const csvCell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
 const isDirection=r=>researchMode(r.config?.researchMode)==='direction';
 const rankValue=(e,d)=>d?e.validationShapeError:e.validationRMSE;
 const modeFile=r=>isDirection(r)?'direccion':'modulo';
 function sweepCSV(r){const d=isDirection(r),rows=[['Modo','Matriz / grupo','Perspectiva','Número de variables','Identificadores','Nombres de variables','Ecuación','Estado','RMSE entrenamiento'+(d?' Δ':''),'RMSE validación'+(d?' Δ':''),'Error forma validación','Cobertura validación','Coste mental','MAE prueba','RMSE prueba','Error forma prueba','Coseno prueba','Pearson prueba','Dirección correcta prueba','Dirección no estable prueba','Estabilidad prueba','Cobertura prueba','RMSE nivel prueba']];for(const g of r.groups)for(const o of g.orders)for(const e of o.entries)rows.push([modeName(r.config.researchMode),groupLabel(g),g.orientation,o.k,e.keys.join(' + '),e.names.join(' + '),e.formula,e.status,e.trainRMSE,e.validationRMSE,e.validationShapeError,e.validationCoverage,e.mentalCost,e.metrics?.test?.mae,e.metrics?.test?.rmse,e.metrics?.test?.shapeError,e.metrics?.test?.cosine,e.metrics?.test?.pearson,e.metrics?.test?.directionAccuracy,e.metrics?.test?.nonzeroDirectionAccuracy,e.metrics?.test?.flatAccuracy,e.metrics?.test?.featureCoverage,e.levelMetrics?.test?.rmse]);return '\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n')}
-function sweepPlot(g,e){
+function sweepPlot(g,e,align=false){
  if(!game||!active())return;clearModels();const c=window.__nPrimosCalculator;if(!c)return;
  const points=[];for(const p of game.positions){try{const v=predictSweep(e,featuresFor(p.fen,{...g,keys:e.keys}));if(Number.isFinite(v))points.push([p.ply,v])}catch{}}
+ if(align&&points.length){const byPly=new Map(game.positions.filter(p=>Number.isFinite(p.cp)&&p.mate==null).map(p=>[p.ply,p.cp/100]));const first=points.find(p=>byPly.has(p[0]));if(first){const shift=byPly.get(first[0])-first[1];for(const p of points)p[1]+=shift}}
  if(points.length)c.setExpression({id:'__lmm_chess_model_0',latex:'(['+points.map(p=>p[0]).join(',')+'],['+points.map(p=>Number(p[1].toPrecision(10))).join(',')+'])',secret:true,color:'#b44a3a',points:true,lines:false});
 }
 function renderSweep(r,out){
@@ -186,10 +188,10 @@ function renderSweep(r,out){
  function show(){detail.replaceChildren();const g=r.groups.find(g=>g.id===sel.value),o=g?.orders.find(o=>o.k===+order.value);if(!o)return;
  detail.append(node('p',o.entries.length+' combinaciones examinadas. '+o.entries.filter(e=>e.status==='ok').length+' válidas. Los finalistas se eligieron por validación, no por prueba.'));
  for(const [i,e] of o.leaders.entries()){const box=node('section',undefined,'chess-note');box.append(node('h3',(i===0?'Mejor precisión':e.mentalRecommended?'Alternativa mental':'Finalista '+(i+1))),node('pre',e.formula),node('p',e.names.join(' + ')),node('p','Coste mental orientativo: '+e.mentalCost+' · '+rankLabel+': '+fmt(rankValue(e,d))+' · MAE '+(d?'Δ ':'')+'prueba: '+fmt(e.metrics?.test?.mae)+' · RMSE '+(d?'Δ ':'')+'prueba: '+fmt(e.metrics?.test?.rmse)+' · cobertura prueba: '+fmt((e.metrics?.test?.featureCoverage??0)*100)+'%'));
- if(d)box.append(table(['Error forma prueba','Coseno Δ','Pearson Δ','Dirección correcta','Dirección cambios >0,10','Estabilidad','RMSE nivel'],[[fmt(e.metrics?.test?.shapeError),fmt(e.metrics?.test?.cosine),fmt(e.metrics?.test?.pearson),fmt(e.metrics?.test?.directionAccuracy*100)+'%',fmt(e.metrics?.test?.nonzeroDirectionAccuracy*100)+'%',fmt(e.metrics?.test?.flatAccuracy*100)+'%',fmt(e.levelMetrics?.test?.rmse)]]));
+ if(d)box.append(table(['Error forma prueba','Coseno Δ','Pearson Δ','Dirección correcta','Dirección cambios >0,10','Estabilidad','RMSE nivel'],[[fmt(e.metrics?.test?.shapeError),fmt(e.metrics?.test?.cosine),fmt(e.metrics?.test?.pearson),pct(e.metrics?.test?.directionAccuracy),pct(e.metrics?.test?.nonzeroDirectionAccuracy),pct(e.metrics?.test?.flatAccuracy),fmt(e.levelMetrics?.test?.rmse)]]));
  box.append(table(['Variable','Definición'],e.keys.map(k=>[k+' · '+featureName(k),featureDescription(k)])));
  if(g.orientation==='difference')box.append(node('p','Δp(A) = p(A blancas) − p(A negras).'));
- box.append(button('Graficar en la partida seleccionada',()=>{sweepPlot(g,e);$('lmm-chess-research')?.close()}));detail.append(box)}
+ box.append(button('Graficar función original',()=>{sweepPlot(g,e);$('lmm-chess-research')?.close()}));if(d){box.append(button('Comparar forma (alinear inicio)',()=>{sweepPlot(g,e,true);$('lmm-chess-research')?.close()}),node('p','La alineación inicial es solo visual: no cambia coeficientes, escala ni métricas.'))}detail.append(box)}
  if(!o.leaders.length)detail.append(node('p','No se encontraron modelos con coeficientes no nulos, cobertura suficiente y variables independientes.'));
  const ranking=o.entries.filter(e=>e.status==='ok').slice().sort(compare);detail.append(node('h3','Ranking de combinaciones (primeras 30)'),table(['Variables','Ecuación',rankLabel,'Coste mental'],ranking.slice(0,30).map(e=>[e.names.join(' + '),e.formula,fmt(rankValue(e,d)),e.mentalCost])));
  }sel.onchange=order.onchange=show;show();
