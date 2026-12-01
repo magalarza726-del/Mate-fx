@@ -1,0 +1,98 @@
+name: F11 - torneo de fuerza 1000 partidas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-f11-elo.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-f11-elo
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess==1.999
+      - run: node --test tests/f11-match.test.mjs
+      - run: python scripts/run-f11-elo.py prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: f11-elo-plan
+          path: work/f11-elo/plan.json
+  play:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: f11-elo-plan
+          path: work/f11-elo
+      - run: |
+          mkdir -p "$RUNNER_TEMP/sf"
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "$RUNNER_TEMP/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/run-f11-elo.py run --shard ${{ matrix.shard }} --engine node "$RUNNER_TEMP/sf/stockfish-18-lite-single.js"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f11-elo-shard-${{ matrix.shard }}
+          path: |
+            work/f11-elo/shard-*.json
+            work/f11-elo/partial-*.json
+  publish:
+    needs: play
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: f11-elo-plan
+          path: work/f11-elo
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: f11-elo-shard-*
+          merge-multiple: true
+          path: work/f11-elo
+      - run: python scripts/run-f11-elo.py merge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: f11-elo-results
+          path: assets/lmm/chess/corpus/f11-elo-summary.json
+      - run: |
+          git config user.name "LMM F11 tournament"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/f11-elo-summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish F11 1000-game tournament"
+          git pull --rebase origin main
+          git push origin main
