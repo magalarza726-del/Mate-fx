@@ -1,0 +1,116 @@
+name: LMM H3 H4 H5 - comparación de profundidades
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lmm-depth-study.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lmm-depth-study
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/depth-search.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-h2-dataset
+          run-id: 46575546372
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: work/depth-study
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-reference
+          path: work/depth-study/h2.json
+  research:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 24
+      matrix:
+        depth: [3,4,5]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: depth-study-reference
+          path: work/depth-study
+      - run: node --max-old-space-size=4096 scripts/run-depth-study.mjs run ${{ matrix.depth }} ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-${{ matrix.depth }}-${{ matrix.shard }}
+          path: work/depth-study/depth-*.json
+  merge-depth:
+    needs: research
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        depth: [3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: depth-study-reference
+          path: work/depth-study
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: depth-study-${{ matrix.depth }}-*
+          merge-multiple: true
+          path: work/depth-study
+      - run: node scripts/run-depth-study.mjs merge ${{ matrix.depth }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-summary-${{ matrix.depth }}
+          path: |
+            work/depth-study/depth-${{ matrix.depth }}-summary.json
+            work/depth-study/depth-${{ matrix.depth }}-positions.json
+  compare:
+    needs: merge-depth
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: depth-study-summary-*
+          merge-multiple: true
+          path: work/depth-study
+      - run: node scripts/run-depth-study.mjs compare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-comparison
+          path: |
+            assets/lmm/chess/corpus/selection-h3-summary.json
+            assets/lmm/chess/corpus/selection-h4-summary.json
+            assets/lmm/chess/corpus/selection-h5-summary.json
+            assets/lmm/chess/corpus/selection-depth-comparison.json
+            work/depth-study/comparison.csv
+      - run: |
+          git config user.name "LMM depth study automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add assets/lmm/chess/corpus/selection-h{3,4,5}-summary.json assets/lmm/chess/corpus/selection-depth-comparison.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish LMM paired depth comparison H1-H5"
+          git pull --rebase origin main
+          git push origin main
