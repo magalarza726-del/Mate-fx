@@ -339,7 +339,7 @@ export function buildTimelineFromPgn(pgn, name = 'Partida importada') {
       label: index % 2 === 0 ? `${fullMove}b` : `${fullMove}n`, stockfish: null,
     });
   });
-  return { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, pgn: pgn || '', positions, createdAt: Date.now(), source: 'pgn' };
+  return { id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, pgn: pgn || '', positions, createdAt: Date.now(), source: 'pgn' };
 }
 
 export function splitPgnDatabase(text) {

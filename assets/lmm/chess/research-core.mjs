@@ -68,7 +68,7 @@ export function splitGames(games,seed=28411){
  const rng=seeded(seed),out={train:[],validation:[],test:[]};
  const groups=new Map();for(const g of games){const key=g.group||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(g)}
  for(const group of groups.values()){const a=group.slice().sort((a,b)=>a.id.localeCompare(b.id));for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
- let train=Math.floor(a.length*.7),val=Math.floor(a.length*.85)-train;
+ let train=Math.floor(a.length*70/100),val=Math.floor(a.length*85/100)-train;
  if(a.length>=3){train=Math.max(1,Math.min(a.length-2,train));val=Math.max(1,Math.min(a.length-train-1,val))}
  out.train.push(...a.slice(0,train));out.validation.push(...a.slice(train,train+val));out.test.push(...a.slice(train+val))}
  return out;

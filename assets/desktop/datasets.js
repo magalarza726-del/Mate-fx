@@ -81,7 +81,7 @@ if (['mate','prime'].includes(document.body.dataset.gmrLab)) {
   window.addEventListener('lmm:chess-dataset',e=>{
     if(lab!=='prime'||window.__gmrActiveProject?.().kind!=='chess')return;
     if(!e.detail?.dataset){resetDataset();return}
-    $('ds-lines').value='0';populate(e.detail.dataset,{notify:false});fit();
+    $('ds-lines').value=e.detail.dataset.rows.every(r=>r[1]!=null)?'1':'0';populate(e.detail.dataset,{notify:false});fit();
   });
   function resetDataset() {
     removePlots();

@@ -26,7 +26,7 @@ function validateGame(g,complete=true){
 }
 function validateManifest(m){if(!Array.isArray(m?.games)||!m.engine?.name||!Number.isInteger(m.engine.nodes)||m.engine.nodes<=0||m.engine.perspective!=='white')throw Error('Manifiesto sin motor uniforme o perspectiva blanca');
  const ids=new Set();for(const g of m.games){if(!g.id||ids.has(g.id))throw Error('ID repetido');ids.add(g.id);const titles=[g.whiteTitle,g.blackTitle];if(g.group==='gm'&&!titles.every(t=>t==='GM')||g.group==='master'&&!titles.every(t=>['IM','FM'].includes(t))||!['gm','master'].includes(g.group))throw Error('Títulos incompatibles con grupo: '+g.id)}
- if(m.games.filter(g=>g.group==='gm').length>700||m.games.filter(g=>g.group==='master').length>300)throw Error('Se exceden las cuotas');
+ if(m.games.filter(g=>g.group==='gm').length!==700||m.games.filter(g=>g.group==='master').length!==300)throw Error('El corpus oficial requiere exactamente 700 GM y 300 IM/FM.');
  return m}
 async function loadIndex(){
  if(index)return index;if(loading)return loading;
@@ -39,6 +39,7 @@ async function loadGame(id){
  let data;if(origin==='pilot'){const timeline=buildTimelineFromPgn(entry.pgn,entry.white+' vs '+entry.black);data={...entry,positions:timeline.positions.map(p=>({...p,cp:null,mate:null}))}}
  else if(entry.positions)data=validateGame(entry);
  else{if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('ID inválido');const r=await fetch(new URL('games/'+id+'.json',root));if(!r.ok)throw Error('No se pudo cargar '+id);data=validateGame({...entry,...await r.json()})}
+ if(origin!=='pilot'&&JSON.stringify(data.engine)!==JSON.stringify(m.engine))throw Error('Configuración de Stockfish no coincide: '+id);
  if(cache.size>=25)cache.delete(cache.keys().next().value);cache.set(id,data);return data;
 }
 const download=(name,value)=>{const u=URL.createObjectURL(new Blob([typeof value==='string'?value:JSON.stringify(value,null,2)],{type:'application/json'}));const a=node('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
@@ -80,7 +81,7 @@ async function openData(){
  tabs.onchange=ply.onchange=rule.onchange=show;show()
  }
  choices.onchange=async()=>{try{await choose(choices.value);render()}catch(e){detail.replaceChildren(node('p',e.message))}};render();
- const imp=node('input');imp.type='file';imp.accept='.json,application/json';imp.onchange=async()=>{try{const m=validateManifest(JSON.parse(await imp.files[0].text()));for(const g of m.games)validateGame(g);await storeCorpus(m);cache.clear();index=m;origin='local';game=null;selected=null;await startProject();await openData()}catch(e){alert('Importación rechazada: '+e.message)}};
+ const imp=node('input');imp.type='file';imp.accept='.json,application/json';imp.onchange=async()=>{try{const m=validateManifest(JSON.parse(await imp.files[0].text()));for(const g of m.games){validateGame(g);if(JSON.stringify(g.engine)!==JSON.stringify(m.engine))throw Error('Motor no uniforme: '+g.id)}await storeCorpus(m);cache.clear();index=m;origin='local';game=null;selected=null;await startProject();await openData()}catch(e){alert('Importación rechazada: '+e.message)}};
  body.append(node('h3','Importar corpus evaluado'),node('p','Archivo corpus.json generado con el preparador de LMM. Los datos se almacenan en IndexedDB, no en localStorage.'),imp);
  }catch(e){body.replaceChildren(node('p',e.message))}
 }
