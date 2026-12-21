@@ -67,6 +67,17 @@ async function renderAblationStage(section,hash,active,stage){
   tour.append(node('h4','Torneo ampliado · '+matches.openings+' aperturas, colores invertidos'),table(['Candidato','V','T','D','Sin resolver','Elo relativo','IC conservador de puntuación','Nodos/s candidato','Nodos/s original','Conclusión'],matches.results.map(r=>[STAGE2_NAMES[r.candidate]||r.candidate,r.wins,r.draws,r.losses,r.unresolved,fmt(r.relativeElo),r.conservativeScoreCI.map(pct).join(' a '),fmt(r.npsCandidate),fmt(r.npsOriginal),labels[r.classification]||r.classification])),node('p',matches.warning),button('Exportar torneo fase '+stage,()=>save('fruitfx-'+folder+'-tournament.json',JSON.stringify(matches,null,2),'application/json')));
  }else tour.append(node('p','Torneo ampliado: resultados verificados aún no publicados.'));
 }
+async function renderConfirmation(section,hash,active){
+ const link=node('a','Ver simulaciones y artefactos de fase 4');link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/fruit-lab-stage4.yml';link.target='_blank';link.rel='noopener noreferrer';
+ section.append(node('h3','Fase 4 · confirmación de FX3'),node('p','FX3 congelado contra Fruit 2.1. 250 aperturas nuevas de doce medias jugadas; colores invertidos, cuatro tiempos: 50, 100, 250 y 500 ms. Total: 2.000 partidas.'),link);
+ let report=null;
+ for(const root of [ROOT,REMOTE])try{const d=await get(new URL('stage4/tournament.json',root));if(d.schema==='fruitfx-stage4-confirmation-v1'&&d.config.provenance.corpus===hash&&d.candidate==='fx3'){report=d;break}}catch{}
+ if(!active())return;
+ if(!report){section.append(node('p','Confirmación: resultados verificados aún no publicados.'));return}
+ const labels={superior:'Superior',noninferior:'No inferior (margen −10 Elo)',inferior:'Inferior',inconclusive:'No concluyente'};
+ const rows=[['Global · primario',report.primary],...report.byTime.map(r=>[r.ms+' ms',r])];
+ section.append(table(['Tiempo','Partidas','V','T','D','Sin resolver','Elo relativo','IC conservador de puntuación','Δ nodos/s','Conclusión'],rows.map(([name,r])=>[name,r.games,r.wins,r.draws,r.losses,r.unresolved,fmt(r.relativeElo),r.conservativeScoreCI.map(pct).join(' a '),Number.isFinite(r.npsChangePct)?r.npsChangePct.toFixed(2)+' %':'—',labels[r.classification]||r.classification])),node('p',report.warning),button('Exportar confirmación de FX3',()=>save('fruitfx-stage4-tournament.json',JSON.stringify(report,null,2),'application/json')));
+}
 export async function renderFruitLab(body,{official,loadGame,selected,sourceRoot,active}){
  body.replaceChildren(node('p','Consultando resultados Fruit-FX…'));
  const initial=await available(official);if(!active())return;
@@ -76,7 +87,7 @@ export async function renderFruitLab(body,{official,loadGame,selected,sourceRoot
  const source=select(initial.map(x=>[x.kind,(x.kind==='full'?'Corpus completo':'Piloto exploratorio')+' · '+x.m.games.length+' partidas'] ),initial[0].kind);
  const choice=select([],selected),variant=select([['unified',MODEL_NAMES.unified],['exact',MODEL_NAMES.exact]],'unified'),q=node('input');q.placeholder='Filtrar jugador, ECO o ID';
  const tools=node('div');tools.className='chess-controls';tools.append(node('span','Conjunto:'),source,node('span','Modificado:'),variant,q);body.append(tools,choice);
- const totals=node('section'),detail=node('section'),matches=node('section'),stage2=node('section'),stage3=node('section');body.append(stage3,stage2,totals,detail,matches);for(const [n,section] of [[2,stage2],[3,stage3]])renderAblationStage(section,initial[0].m.config.corpusManifestSha256,active,n).catch(()=>{if(active())section.append(node('p','No se pudieron cargar los resultados de fase '+n+'.'))});
+ const totals=node('section'),detail=node('section'),matches=node('section'),stage2=node('section'),stage3=node('section'),stage4=node('section');body.append(stage4,stage3,stage2,totals,detail,matches);renderConfirmation(stage4,initial[0].m.config.corpusManifestSha256,active).catch(()=>{if(active())stage4.append(node('p','No se pudieron cargar los resultados de fase 4.'))});for(const [n,section] of [[2,stage2],[3,stage3]])renderAblationStage(section,initial[0].m.config.corpusManifestSha256,active,n).catch(()=>{if(active())section.append(node('p','No se pudieron cargar los resultados de fase '+n+'.'))});
  let state=null,epoch=0;
  function updateChoices(){
   const {m}=initial.find(x=>x.kind===source.value),ids=new Set(m.games.map(x=>x.id)),keep=choice.value||selected;

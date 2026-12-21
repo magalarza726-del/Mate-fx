@@ -1,0 +1,87 @@
+name: Fruit-FX · confirmación de FX3 en cuatro ritmos
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage4.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fruit-fx-stage4
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/build.py --stage3 --models original fx3 --out work/stage4-build --jobs 4
+      - run: python scripts/fruitfx/stage4.py plan --builds work/stage4-build
+      - run: python scripts/fruitfx/stage4.py match --builds work/stage4-build --out work/smoke --smoke
+      - name: Pack corresponding GPL sources
+        run: tar -czf work/stage4-build/sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage4-build original fx3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage4-build
+          path: |
+            work/stage4-build/builds.json
+            work/stage4-build/plan.json
+            work/stage4-build/*/src/fruit
+            work/stage4-build/sources.tar.gz
+          retention-days: 90
+          overwrite: true
+  match:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        ms: [50,100,250,500]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage4-build, path: work/stage4-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage4-match-${{ matrix.ms }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage4-build/*/src/fruit
+      - run: python scripts/fruitfx/stage4.py match --builds work/stage4-build --out work/matches --ms ${{ matrix.ms }} --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage4-match-${{ matrix.ms }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  publish:
+    needs: [build,match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage4-build, path: work/stage4-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage4-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage4.py merge --builds work/stage4-build --out work/matches --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage4-verified-raw
+          path: work/matches/stage4-raw.json
+          overwrite: true
+          retention-days: 90
+      - run: bash scripts/fruitfx/publish-stage4.sh

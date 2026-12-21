@@ -149,7 +149,11 @@ def stage3_variant(src, model):
     edit(src, "protocol.cpp", lambda s: replace(s, '#define VERSION "2.1 Fruit-FX unified"', f'#define VERSION "2.1 Fruit-FX {model}"'))
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);g=p.add_mutually_exclusive_group();g.add_argument("--stage2",action="store_true");g.add_argument("--stage3",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);g=p.add_mutually_exclusive_group();g.add_argument("--stage2",action="store_true");g.add_argument("--stage3",action="store_true");p.add_argument("--models",nargs="+");a=p.parse_args()
+    spec=STAGE3 if a.stage3 else STAGE2 if a.stage2 else None
+    available=tuple(spec) if spec else MODELS
+    chosen=tuple(a.models) if a.models else available
+    if len(set(chosen))!=len(chosen) or not set(chosen)<=set(available):p.error("Invalid model subset")
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     archive=a.archive or out/"fruit-source.tar.gz"
     if not archive.exists():
@@ -164,7 +168,7 @@ def main():
         tar.extractall(base,filter="data")
     original=next(base.glob("*/src")).parent
     builds={}
-    for model in (STAGE3 if a.stage3 else STAGE2 if a.stage2 else MODELS):
+    for model in chosen:
         dest=out/model
         if dest.exists(): shutil.rmtree(dest)
         shutil.copytree(original,dest);src=dest/"src"
@@ -176,5 +180,5 @@ def main():
         subprocess.run(["make",f"-j{a.jobs}","CXXFLAGS=-std=gnu++98 -pipe -O3 -fno-exceptions -fno-rtti -fno-strict-aliasing"],cwd=src,check=True)
         binary=src/"fruit";builds[model]={"binary":str(binary.relative_to(out)),"sha256":digest(binary),
             "sourceSha256":{f.name:digest(f) for f in sorted(src.glob("*")) if f.suffix in (".cpp",".h")}}
-    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1",**({"variantSpec":STAGE3} if a.stage3 else {"variantSpec":STAGE2} if a.stage2 else {}),"compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
+    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1",**({"variantSpec":{k:spec[k] for k in chosen}} if spec else {}),"compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
 if __name__=="__main__": main()
