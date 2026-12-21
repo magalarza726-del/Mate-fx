@@ -15,6 +15,16 @@ STAGE2 = {
     "lean": ("unified", ("patterns", "pawns")),
 }
 
+# Stage 3: keep previous controls byte-equivalent; change only declared evaluation terms.
+STAGE3 = {
+    "original": STAGE2["original"],
+    "unified": STAGE2["unified"],
+    "no_king": STAGE2["no_king"],
+    "fx1": ("unified", ("king",)),
+    "fx2": ("unified", ("king_half",)),
+    "fx3": ("unified", ("king_shelter",)),
+    "fx4": ("unified", ("king", "patterns")),
+}
 def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def replace(s, old, new):
     if s.count(old) != 1: raise ValueError(f"Expected exactly one source fragment: {old[:100]}")
@@ -115,8 +125,31 @@ def stage2_variant(src, model):
     if model != base:
         edit(src, "protocol.cpp", lambda s: replace(s, f'#define VERSION "2.1 Fruit-FX {base}"', f'#define VERSION "2.1 Fruit-FX {model}"'))
 
+def stage3_variant(src, model):
+    if model in ("original", "unified", "no_king"):
+        stage2_variant(src, model)
+        return
+    base, changes = STAGE3[model]
+    variant(src, base)
+    def patch(s):
+        if "king" in changes:
+            s = replace(s, "   eval_king(board,mat_info,&opening,&endgame);", "   // Fruit-FX: omit dedicated king evaluation")
+        if "patterns" in changes:
+            s = replace(s, "   eval_pattern(board,&opening,&endgame);", "   // Fruit-FX: omit pattern evaluation")
+        if "king_half" in changes:
+            # Preserve every king calculation; halve only its final contribution, with integer truncation.
+            s = replace(s, "*opening += ((op[White] - op[Black]) * KingSafetyWeight) / 256;", "*opening += ((op[White] - op[Black]) * KingSafetyWeight) / 512;")
+            s = replace(s, "*endgame += ((eg[White] - eg[Black]) * KingSafetyWeight) / 256;", "*endgame += ((eg[White] - eg[Black]) * KingSafetyWeight) / 512;")
+        if "king_shelter" in changes:
+            # Keep pawn shelter, castling evaluation, and phase handling; compile out attack and storm loops.
+            s = replace(s, "static const bool UseKingAttack = true;", "static const bool UseKingAttack = false;")
+            s = replace(s, "static const bool UseStorm = true;", "static const bool UseStorm = false;")
+        return s
+    edit(src, "eval.cpp", patch)
+    edit(src, "protocol.cpp", lambda s: replace(s, '#define VERSION "2.1 Fruit-FX unified"', f'#define VERSION "2.1 Fruit-FX {model}"'))
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);p.add_argument("--stage2",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);g=p.add_mutually_exclusive_group();g.add_argument("--stage2",action="store_true");g.add_argument("--stage3",action="store_true");a=p.parse_args()
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     archive=a.archive or out/"fruit-source.tar.gz"
     if not archive.exists():
@@ -131,16 +164,17 @@ def main():
         tar.extractall(base,filter="data")
     original=next(base.glob("*/src")).parent
     builds={}
-    for model in (STAGE2 if a.stage2 else MODELS):
+    for model in (STAGE3 if a.stage3 else STAGE2 if a.stage2 else MODELS):
         dest=out/model
         if dest.exists(): shutil.rmtree(dest)
         shutil.copytree(original,dest);src=dest/"src"
         adapter(src)
-        if a.stage2: stage2_variant(src,model)
+        if a.stage3: stage3_variant(src,model)
+        elif a.stage2: stage2_variant(src,model)
         else: variant(src,model)
         # Legacy source predates modern C++ defaults. Same flags across arms.
         subprocess.run(["make",f"-j{a.jobs}","CXXFLAGS=-std=gnu++98 -pipe -O3 -fno-exceptions -fno-rtti -fno-strict-aliasing"],cwd=src,check=True)
         binary=src/"fruit";builds[model]={"binary":str(binary.relative_to(out)),"sha256":digest(binary),
             "sourceSha256":{f.name:digest(f) for f in sorted(src.glob("*")) if f.suffix in (".cpp",".h")}}
-    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1",**({"variantSpec":STAGE2} if a.stage2 else {}),"compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
+    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1",**({"variantSpec":STAGE3} if a.stage3 else {"variantSpec":STAGE2} if a.stage2 else {}),"compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
 if __name__=="__main__": main()

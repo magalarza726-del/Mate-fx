@@ -41,29 +41,30 @@ async function verifyBytes(base,path,expected){
  const bytes=await r.arrayBuffer(),h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
  if(h!==expected)throw Error('Hash del corpus original no coincide');
 }
-const STAGE2_NAMES={original:'Fruit 2.1',unified:'Unified',no_patterns:'Sin patrones',unified_no_patterns:'Unified sin patrones',no_king:'Sin seguridad del rey',no_pawn_score:'Sin puntuación de peones',lean:'Lean (Unified sin patrones ni puntuación de peones)'};
-async function renderStage2(section,hash,active){
- const link=node('a','Ver simulaciones y artefactos de fase 2');link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/fruit-lab-stage2.yml';link.target='_blank';link.rel='noopener noreferrer';
- section.append(node('h3','Fase 2 · simplificación real del motor'),node('p','Siete motores; 100.000 nodos por posición. Dos conjuntos internos separados por partidas y FEN. Torneo de seis candidatos contra Fruit 2.1, 200 partidas por candidato.'),link);
+const STAGE2_NAMES={original:'Fruit 2.1',unified:'Unified',no_patterns:'Sin patrones',unified_no_patterns:'Unified sin patrones',no_king:'Sin seguridad del rey',no_pawn_score:'Sin puntuación de peones',lean:'Lean (Unified sin patrones ni puntuación de peones)',fx1:'FX1 · Unified + No King',fx2:'FX2 · Unified + seguridad 50 %',fx3:'FX3 · Unified + refugio de peones',fx4:'FX4 · Unified + No King + No Patterns'};
+async function renderAblationStage(section,hash,active,stage){
+ const phase3=stage===3,folder="stage"+stage;
+ const link=node('a','Ver simulaciones y artefactos de fase '+stage);link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/fruit-lab-'+folder+'.yml';link.target='_blank';link.rel='noopener noreferrer';
+ section.append(node('h3',phase3?'Fase 3 · combinaciones de seguridad del rey':'Fase 2 · simplificación real del motor'),node('p',phase3?'FX1–FX4 y controles Unified, No King y original. Panel idéntico a fase 2; 160 aperturas nuevas de diez medias jugadas y 320 partidas por candidato.':'Siete motores; 100.000 nodos por posición. Dos conjuntos internos separados por partidas y FEN. Torneo de seis candidatos contra Fruit 2.1, 200 partidas por candidato.'),link);
  const accuracy=node('section'),tour=node('section');section.append(accuracy,tour);
  async function fetchResult(file,schema){
-  for(const root of [ROOT,REMOTE])try{const d=await get(new URL('stage2/'+file,root));if(d.schema===schema&&d.config.provenance.corpus===hash)return d}catch{}
+  for(const root of [ROOT,REMOTE])try{const d=await get(new URL(folder+'/'+file,root));if(d.schema===schema&&d.config.provenance.corpus===hash)return d}catch{}
   return null;
  }
  const interval=v=>Array.isArray(v)?v.map(fmt).join(' a '):'—';
- const assessment=await fetchResult('assessment.json','fruitfx-stage2-assessment-v1');
+ const assessment=await fetchResult('assessment.json','fruitfx-'+folder+'-assessment-v1');
  if(!active())return;
  if(assessment){
   for(const [split,label] of [['validation','Validación'],['test','Prueba']]){
    const x=assessment.splits[split];if(!x)continue;
    accuracy.append(node('h4',label+' · '+x.positions+' posiciones · '+x.games+' partidas · '+x.commonNumeric+' comparaciones numéricas comunes'),table(['Motor','MAE (peones)','Mediana','RMSE','Pearson','Signo','IC 95% ΔMAE vs original','Misma jugada'],Object.entries(x.metrics).map(([k,r])=>{const m=r.againstStockfish;return [STAGE2_NAMES[k]||k,fmt(m.mae),fmt(m.medianAE),fmt(m.rmse),fmt(m.pearson),pct(m.sign),interval(r.maeDeltaCI95),r.sameMove+'/'+r.moveCompared]})));
   }
-  accuracy.append(node('p',assessment.warning),button('Exportar métricas fase 2',()=>save('fruitfx-stage2-assessment.json',JSON.stringify(assessment,null,2),'application/json')));
- }else accuracy.append(node('p','Evaluación fase 2: resultados verificados aún no publicados.'));
- const matches=await fetchResult('tournament.json','fruitfx-stage2-tournament-v1');if(!active())return;
+  accuracy.append(node('p',assessment.warning),button('Exportar métricas fase '+stage,()=>save('fruitfx-'+folder+'-assessment.json',JSON.stringify(assessment,null,2),'application/json')));
+ }else accuracy.append(node('p','Evaluación fase '+stage+': resultados verificados aún no publicados.'));
+ const matches=await fetchResult('tournament.json','fruitfx-'+folder+'-tournament-v1');if(!active())return;
  const labels={superior:'Superior',noninferior:'No inferior (margen −10 Elo)',inferior:'Inferior',inconclusive:'No concluyente'};
  if(matches){
-  tour.append(node('h4','Torneo ampliado · '+matches.openings+' aperturas, colores invertidos'),table(['Candidato','V','T','D','Sin resolver','Elo relativo','IC conservador de puntuación','Nodos/s candidato','Nodos/s original','Conclusión'],matches.results.map(r=>[STAGE2_NAMES[r.candidate]||r.candidate,r.wins,r.draws,r.losses,r.unresolved,fmt(r.relativeElo),r.conservativeScoreCI.map(pct).join(' a '),fmt(r.npsCandidate),fmt(r.npsOriginal),labels[r.classification]||r.classification])),node('p',matches.warning),button('Exportar torneo fase 2',()=>save('fruitfx-stage2-tournament.json',JSON.stringify(matches,null,2),'application/json')));
+  tour.append(node('h4','Torneo ampliado · '+matches.openings+' aperturas, colores invertidos'),table(['Candidato','V','T','D','Sin resolver','Elo relativo','IC conservador de puntuación','Nodos/s candidato','Nodos/s original','Conclusión'],matches.results.map(r=>[STAGE2_NAMES[r.candidate]||r.candidate,r.wins,r.draws,r.losses,r.unresolved,fmt(r.relativeElo),r.conservativeScoreCI.map(pct).join(' a '),fmt(r.npsCandidate),fmt(r.npsOriginal),labels[r.classification]||r.classification])),node('p',matches.warning),button('Exportar torneo fase '+stage,()=>save('fruitfx-'+folder+'-tournament.json',JSON.stringify(matches,null,2),'application/json')));
  }else tour.append(node('p','Torneo ampliado: resultados verificados aún no publicados.'));
 }
 export async function renderFruitLab(body,{official,loadGame,selected,sourceRoot,active}){
@@ -75,7 +76,7 @@ export async function renderFruitLab(body,{official,loadGame,selected,sourceRoot
  const source=select(initial.map(x=>[x.kind,(x.kind==='full'?'Corpus completo':'Piloto exploratorio')+' · '+x.m.games.length+' partidas'] ),initial[0].kind);
  const choice=select([],selected),variant=select([['unified',MODEL_NAMES.unified],['exact',MODEL_NAMES.exact]],'unified'),q=node('input');q.placeholder='Filtrar jugador, ECO o ID';
  const tools=node('div');tools.className='chess-controls';tools.append(node('span','Conjunto:'),source,node('span','Modificado:'),variant,q);body.append(tools,choice);
- const totals=node('section'),detail=node('section'),matches=node('section'),stage2=node('section');body.append(stage2,totals,detail,matches);renderStage2(stage2,initial[0].m.config.corpusManifestSha256,active).catch(()=>{if(active())stage2.append(node('p','No se pudieron cargar los resultados de fase 2.'))});
+ const totals=node('section'),detail=node('section'),matches=node('section'),stage2=node('section'),stage3=node('section');body.append(stage3,stage2,totals,detail,matches);for(const [n,section] of [[2,stage2],[3,stage3]])renderAblationStage(section,initial[0].m.config.corpusManifestSha256,active,n).catch(()=>{if(active())section.append(node('p','No se pudieron cargar los resultados de fase '+n+'.'))});
  let state=null,epoch=0;
  function updateChoices(){
   const {m}=initial.find(x=>x.kind===source.value),ids=new Set(m.games.map(x=>x.id)),keep=choice.value||selected;
