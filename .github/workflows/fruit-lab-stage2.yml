@@ -1,0 +1,133 @@
+name: Fruit-FX · ablaciones reales y torneo ampliado
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage2.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fruit-fx-stage2
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/build.py --stage2 --out work/stage2-build --jobs 4
+      - run: python scripts/fruitfx/stage2.py plan --builds work/stage2-build
+      - run: python scripts/fruitfx/stage2.py evaluate --builds work/stage2-build --out work/smoke --smoke
+      - run: python scripts/fruitfx/stage2.py match --builds work/stage2-build --out work/smoke --smoke
+      - name: Pack corresponding GPL sources
+        run: tar -czf work/stage2-build/sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage2-build original unified no_patterns unified_no_patterns no_king no_pawn_score lean
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage2-build
+          path: |
+            work/stage2-build/builds.json
+            work/stage2-build/plan.json
+            work/stage2-build/*/src/fruit
+            work/stage2-build/sources.tar.gz
+          overwrite: true
+          retention-days: 90
+  evaluate:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage2-build, path: work/stage2-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage2-eval-${{ matrix.shard }}', path: work/eval}
+      - run: chmod +x work/stage2-build/*/src/fruit
+      - run: python scripts/fruitfx/stage2.py evaluate --builds work/stage2-build --out work/eval --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage2-eval-${{ matrix.shard }}
+          path: work/eval/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  match:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        candidate: [unified,no_patterns,unified_no_patterns,no_king,no_pawn_score,lean]
+        shard: [0,1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage2-build, path: work/stage2-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage2-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage2-build/*/src/fruit
+      - run: python scripts/fruitfx/stage2.py match --builds work/stage2-build --out work/matches --candidate ${{ matrix.candidate }} --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage2-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  publish-evaluation:
+    needs: [build,evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage2-build, path: work/stage2-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage2-eval-*', path: work/eval, merge-multiple: true}
+      - run: python scripts/fruitfx/stage2.py merge-eval --builds work/stage2-build --out work/eval --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage2-assessment-raw
+          path: work/eval/assessment-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage2.sh assessment.json
+  publish-tournament:
+    needs: [build,match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage2-build, path: work/stage2-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage2-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage2.py merge-matches --builds work/stage2-build --out work/matches --run-id "${{ github.run_id }}"
+      - run: bash scripts/fruitfx/publish-stage2.sh tournament.json

@@ -5,6 +5,16 @@ import argparse, hashlib, json, pathlib, re, shutil, subprocess, tarfile, urllib
 SOURCE = "https://archive.debian.org/debian/pool/main/f/fruit/fruit_2.1.dfsg.orig.tar.gz"
 SHA256 = "9bf6364a15f697ed8f79757e9f0f4e149987ba33693e3b79f2a210a26b9edcc3"
 MODELS = ("original", "exact", "unified")
+STAGE2 = {
+    "original": ("original", ()),
+    "unified": ("unified", ()),
+    "no_patterns": ("exact", ("patterns",)),
+    "unified_no_patterns": ("unified", ("patterns",)),
+    "no_king": ("exact", ("king",)),
+    "no_pawn_score": ("exact", ("pawns",)),
+    "lean": ("unified", ("patterns", "pawns")),
+}
+
 def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def replace(s, old, new):
     if s.count(old) != 1: raise ValueError(f"Expected exactly one source fragment: {old[:100]}")
@@ -92,8 +102,21 @@ def variant(src, model):
         edit(src,"pawn.cpp",lambda s:tie(s,{"DoubledOpening":15,"DoubledEndgame":15}))
     edit(src,"protocol.cpp",lambda s:replace(s,'#define VERSION "2.1"',f'#define VERSION "2.1 Fruit-FX {model}"'))
 
+def stage2_variant(src, model):
+    base, omitted = STAGE2[model]
+    variant(src, base)
+    fragments = {
+        "patterns": "   eval_pattern(board,&opening,&endgame);",
+        "king": "   eval_king(board,mat_info,&opening,&endgame);",
+        "pawns": "   opening += pawn_info->opening;\n   endgame += pawn_info->endgame;",
+    }
+    for term in omitted:
+        edit(src, "eval.cpp", lambda s: replace(s, fragments[term], "   // Fruit-FX ablation: " + term))
+    if model != base:
+        edit(src, "protocol.cpp", lambda s: replace(s, f'#define VERSION "2.1 Fruit-FX {base}"', f'#define VERSION "2.1 Fruit-FX {model}"'))
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--archive",type=pathlib.Path);p.add_argument("--jobs",type=int,default=2);p.add_argument("--stage2",action="store_true");a=p.parse_args()
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     archive=a.archive or out/"fruit-source.tar.gz"
     if not archive.exists():
@@ -108,14 +131,16 @@ def main():
         tar.extractall(base,filter="data")
     original=next(base.glob("*/src")).parent
     builds={}
-    for model in MODELS:
+    for model in (STAGE2 if a.stage2 else MODELS):
         dest=out/model
         if dest.exists(): shutil.rmtree(dest)
         shutil.copytree(original,dest);src=dest/"src"
-        adapter(src);variant(src,model)
+        adapter(src)
+        if a.stage2: stage2_variant(src,model)
+        else: variant(src,model)
         # Legacy source predates modern C++ defaults. Same flags across arms.
         subprocess.run(["make",f"-j{a.jobs}","CXXFLAGS=-std=gnu++98 -pipe -O3 -fno-exceptions -fno-rtti -fno-strict-aliasing"],cwd=src,check=True)
         binary=src/"fruit";builds[model]={"binary":str(binary.relative_to(out)),"sha256":digest(binary),
             "sourceSha256":{f.name:digest(f) for f in sorted(src.glob("*")) if f.suffix in (".cpp",".h")}}
-    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1","compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
+    (out/"builds.json").write_text(json.dumps({"source":SOURCE,"sourceSha256":SHA256,"models":builds,"adapter":"node-budget-v1 / static-trace-v1",**({"variantSpec":STAGE2} if a.stage2 else {}),"compiler":subprocess.check_output(["g++","--version"],text=True).splitlines()[0]},indent=2)+"\n")
 if __name__=="__main__": main()
