@@ -99,7 +99,7 @@ async function openData(){
  q.oninput=group.onchange=filter;filter();toolbar.append(q,group);body.append(toolbar,choices);
  const detail=node('section');body.append(detail);
  function render(){detail.replaceChildren();if(!game)return;const g=game;detail.append(node('h3',g.white+' — '+g.black),node('p',[g.whiteTitle,g.blackTitle,g.event,g.date,g.result,g.eco,g.source].filter(Boolean).join(' · ')));
- const actions=node('div',undefined,'chess-controls');actions.append(button('Exportar PGN',()=>download(g.id+'.pgn',g.pgn)),button('Exportar datos JSON',()=>download(g.id+'.json',g)));detail.append(actions);
+ const actions=node('div',undefined,'chess-controls');actions.append(button('Exportar PGN',()=>download(g.id+'.pgn',g.pgn)),button('Exportar datos JSON',()=>download(g.id+'.json',g)),button('Comparar Fruit-FX',()=>openFruitLab()));detail.append(actions);
  const tabs=select([['scores','Evaluaciones'],['matrix','Matrices y propiedades'],['variables','Variables E-COM']],'scores'),ply=num(0,0,g.positions.length-1),rule=select(MATRIX_RULES,'combined'),content=node('div',undefined,'chess-scroll');
  detail.append(label('Detalle',tabs),label('Semijugada a inspeccionar',ply),label('Regla matricial',rule),content);
  function show(){content.replaceChildren();const p=g.positions[Math.max(0,Math.min(g.positions.length-1,Math.trunc(+ply.value)||0))];if(tabs.value==='scores'){content.append(table(['Ply','SAN','Stockfish','Profundidad','Nodos'],g.positions.map(p=>[p.ply,p.san,score(p),p.depth,p.nodes])));return}
@@ -211,7 +211,7 @@ async function openResearch(initialMode='direction',initialDepth=1){
  const research=select([['direction','Dirección de Stockfish · forma y cambios'],['module','Módulo de Stockfish · valores originales']],researchMode(initialMode));
  const depth=select([['1','1 · jugada propia (recomendado)'],['2','2 · jugada propia y respuesta rival']],String(normalizeDepth(initialDepth)));
  const opts=node('div',undefined,'chess-controls');opts.append(label('Modo de investigación',research),label('Profundidad (semijugadas)',depth),label('Qué investigar',scope),label('Número máximo de variables',max));body.append(opts);
- const nav=node('div',undefined,'chess-controls');nav.append(button('Barrido lineal exhaustivo (actual)',()=>{}),button('47 métodos LMM · matrices / E-COM / curvas',()=>openApproxResearch(research.value,+depth.value)),button('Generador avanzado y matrices personalizadas',()=>openAdvancedResearch(research.value,+depth.value)));nav.append(button('Selección de Stockfish · Ranking H1–H5',()=>openSelectionResearch()));nav.firstChild.disabled=true;body.append(nav);
+ const nav=node('div',undefined,'chess-controls');nav.append(button('Barrido lineal exhaustivo (actual)',()=>{}),button('47 métodos LMM · matrices / E-COM / curvas',()=>openApproxResearch(research.value,+depth.value)),button('Generador avanzado y matrices personalizadas',()=>openAdvancedResearch(research.value,+depth.value)));nav.append(button('Selección de Stockfish · Ranking H1–H5',()=>openSelectionResearch()));nav.append(button('Fruit Optimization Lab',()=>openFruitLab()));nav.firstChild.disabled=true;body.append(nav);
  const advanced=node('details');advanced.append(node('summary','Opciones avanzadas'));const perspective=select([['both','Ambas perspectivas'],['signed','Matriz firmada'],['difference','Diferencia de propiedades por bando']],'both');advanced.append(label('Perspectiva matricial',perspective),button('Abrir investigación manual',()=>openAdvancedResearch(research.value,+depth.value)),button('Investigación clásica de una partida (módulo)',()=>{dlg.close();window.__lmmTools?.openResearch?.()}));body.append(advanced);
  const method=node('p');body.append(method);
  const describe=()=>{depth.disabled=research.value!=='direction';method.textContent=research.value==='direction'?'Dirección: ajustar las variaciones ΔS = S(t) − S(t−'+depth.value+') con una función universal sin constante. Ranking por error normalizado de forma. No se unen partidas ni se saltan mates/FEN excluidos.':'Módulo: método original de valores con signo; combinación lineal con o sin constante y ranking por RMSE. Se evalúan todas las posiciones numéricas utilizables.'};describe();
@@ -315,8 +315,18 @@ async function openApproxResearch(initialMode='direction',initialDepth=1){
  }catch(e){body.replaceChildren(node('p',e.message))}
 }
 
-window.__lmmChess={openData,openResearch};
-window.addEventListener('gmr:project-switched',()=>{epoch++;runGeneration++;fetchingResearch=false;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
+async function openFruitLab(){
+ if(!active())return;
+ const dlg=dialog('lmm-fruit-lab','Fruit Optimization Lab'),body=section(dlg);
+ for(const id of ['lmm-chess-data','lmm-chess-research'])if($(id)?.open)$(id).close();
+ if(!dlg.open)dlg.showModal();body.replaceChildren(node('p','Cargando…'));
+ try{const m=await loadIndex(),pid=project();if(origin!=='packaged')throw Error('Fruit-FX requiere el corpus oficial publicado. Actualiza Datos para consultar los resultados.');
+  const {renderFruitLab}=await import('./fruit-lab-ui.mjs');
+  await renderFruitLab(body,{official:m,loadGame,selected,sourceRoot:corpusRoot,active:()=>active()&&project()===pid&&dlg.open});
+ }catch(e){body.replaceChildren(node('p',e.message))}
+}
+window.__lmmChess={openData,openResearch,openFruitLab};
+window.addEventListener('gmr:project-switched',()=>{epoch++;runGeneration++;fetchingResearch=false;if(worker){worker.terminate();worker=null}game=null;selected=null;last=null;for(const id of ['lmm-chess-data','lmm-chess-research','lmm-fruit-lab'])if($(id)?.open)$(id).close();clearModels();if(active())startProject().catch(console.error)});
 if(active())startProject().catch(console.error);
 
 async function openSelectionResearch(initialDepth=2){

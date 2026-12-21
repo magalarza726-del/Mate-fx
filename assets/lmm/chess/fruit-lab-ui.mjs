@@ -1,0 +1,103 @@
+import {MODEL_NAMES,MODEL_KEYS,validateFruitManifest,joinFruitGame,scoreString,metricsForGame} from './fruit-lab-core.mjs';
+const ROOT=new URL('./fruit-lab-data/',import.meta.url),REMOTE=new URL('https://raw.githubusercontent.com/magalarza726-del/Mate-fx/main/assets/lmm/chess/fruit-lab-data/');
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+const button=(text,fn)=>{const e=node('button',text);e.type='button';e.onclick=fn;return e};
+const select=(opts,value)=>{const s=node('select');for(const [v,label] of opts){const e=node('option',label);e.value=v;s.append(e)}s.value=value;return s};
+const table=(head,rows)=>{const t=node('table'),h=node('tr');for(const v of head)h.append(node('th',v));t.append(h);for(const r of rows){const tr=node('tr');for(const v of r)tr.append(node('td',v??'—'));t.append(tr)}return t};
+const fmt=v=>Number.isFinite(v)?v.toFixed(3):'—',pct=v=>Number.isFinite(v)?(v*100).toFixed(1)+'%':'—';
+const save=(name,data,mime)=>{const u=URL.createObjectURL(new Blob([data],{type:mime}));const a=node('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+const csv=r=>r.map(x=>x.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');
+async function get(url){const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw Error('Datos todavía no publicados');return r.json()}
+async function available(official){
+ const values=[];
+ for(const kind of ['full','pilot'])for(const root of [ROOT,REMOTE])try{
+  const base=new URL(kind+'/',root),m=validateFruitManifest(await get(new URL('manifest.json',base)),official);
+  values.push({kind,base,m});break;
+ }catch{}
+ return values;
+}
+function graph(rows,key){
+ const c=node('canvas');c.width=850;c.height=300;c.style.width='100%';c.style.maxWidth='850px';c.setAttribute('role','img');c.setAttribute('aria-label','Comparación de evaluaciones en peones; los mates aparecen en la tabla');
+ const ctx=c.getContext('2d');if(!ctx)return c;
+ const series=[['Stockfish','#2276bc',r=>r.cp],['Fruit 2.1','#bd7023',r=>r.fruit.original.cp],[MODEL_NAMES[key],'#259867',r=>r.fruit[key].cp]];
+ const vals=series.flatMap(([, ,f])=>rows.map(f).filter(Number.isFinite).map(x=>x/100));
+ const cap=Math.max(1,...vals.map(Math.abs)),lo=-cap,hi=cap,W=850,H=300,L=55,R=20,T=33,B=32,x=i=>L+i/(Math.max(1,rows.length-1))*(W-L-R),y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.font='12px sans-serif';ctx.strokeStyle='#ddd';ctx.fillStyle='#394150';
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;ctx.beginPath();ctx.moveTo(L,y(v));ctx.lineTo(W-R,y(v));ctx.stroke();ctx.fillText(v.toFixed(1),4,y(v)+4)}
+ ctx.fillText('Semijugada',W/2-20,H-7);
+ for(let i=0;i<=4;i++){const n=Math.round(i*(rows.length-1)/4);ctx.fillText(String(n),x(n)-8,H-19)}
+ let offset=L;
+ for(const [label,color,f] of series){ctx.fillStyle=color;ctx.fillRect(offset,9,14,4);ctx.fillText(label,offset+19,16);offset+=ctx.measureText(label).width+45;ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();let active=false;rows.forEach((r,i)=>{const v=f(r);if(!Number.isFinite(v)){active=false;return}if(!active){ctx.moveTo(x(i),y(v/100));active=true}else ctx.lineTo(x(i),y(v/100))});ctx.stroke()}
+ return c;
+}
+function summaryTable(m){
+ return table(['Motor','N cp','MAE','Mediana','RMSE','Pearson','Signo','Signo balanceado ±0,10','Mates (exactos/ref.)','Jugada = original'],MODEL_KEYS.map(k=>{
+ const r=m.metrics[k],s=r.againstStockfish;
+ return [MODEL_NAMES[k],s.n,fmt(s.mae),fmt(s.medianAE),fmt(s.rmse),fmt(s.pearson),pct(s.sign),pct(s.balancedSign10),r.matchedMate+'/'+r.referenceMates,r.sameMove+'/'+r.moveCompared];
+ }));
+}
+async function verifyBytes(base,path,expected){
+ const r=await fetch(new URL(path,base),{cache:'no-cache'});if(!r.ok)throw Error('No se pudo comprobar el archivo original');
+ const bytes=await r.arrayBuffer(),h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(h!==expected)throw Error('Hash del corpus original no coincide');
+}
+export async function renderFruitLab(body,{official,loadGame,selected,sourceRoot,active}){
+ body.replaceChildren(node('p','Consultando resultados Fruit-FX…'));
+ const initial=await available(official);if(!active())return;
+ const link=node('a','Ver ejecución y artefactos en GitHub Actions');link.href='https://github.com/magalarza726-del/Mate-fx/actions/workflows/fruit-lab.yml';link.target='_blank';link.rel='noopener noreferrer';
+ const note=node('p','Stockfish 18 Lite WASM del corpus; Fruit 2.1 y variantes usan adaptador común de 100.000 nodos. Mates separados; Exact conserva la fórmula; Unified es una hipótesis sin optimizar.');body.replaceChildren(note,link);
+ if(!initial.length){body.append(node('p','Simulaciones pendientes. No se muestran evaluaciones inventadas.'));return}
+ const source=select(initial.map(x=>[x.kind,(x.kind==='full'?'Corpus completo':'Piloto exploratorio')+' · '+x.m.games.length+' partidas'] ),initial[0].kind);
+ const choice=select([],selected),variant=select([['unified',MODEL_NAMES.unified],['exact',MODEL_NAMES.exact]],'unified'),q=node('input');q.placeholder='Filtrar jugador, ECO o ID';
+ const tools=node('div');tools.className='chess-controls';tools.append(node('span','Conjunto:'),source,node('span','Modificado:'),variant,q);body.append(tools,choice);
+ const totals=node('section'),detail=node('section'),matches=node('section');body.append(totals,detail,matches);
+ let state=null,epoch=0;
+ function updateChoices(){
+  const {m}=initial.find(x=>x.kind===source.value),ids=new Set(m.games.map(x=>x.id)),keep=choice.value||selected;
+  choice.replaceChildren();
+  for(const g of official.games.filter(x=>ids.has(x.id)&&[x.id,x.white,x.black,x.eco].join(' ').toLowerCase().includes(q.value.toLowerCase()))){
+   const o=node('option',g.white+' — '+g.black+' · '+(g.eco||''));o.value=g.id;choice.append(o);
+  }
+  if([...choice.options].some(x=>x.value===keep))choice.value=keep;
+ }
+ function display(){
+  if(!state||!active())return;
+  const {g,rows}=state,key=variant.value;
+  detail.replaceChildren(node('h3',g.white+' — '+g.black),graph(rows,key));
+  const metrics=MODEL_KEYS.map(k=>{const s=metricsForGame(rows,k);return [MODEL_NAMES[k],s.n,fmt(s.mae),fmt(s.medianAE),fmt(s.pearson),pct(s.sign)]});
+  detail.append(table(['Motor','N cp','MAE','Mediana','Pearson','Signo'],metrics));
+  const headers=['Ply','SAN','Stockfish','Fruit 2.1',MODEL_NAMES[key],'Estática original','Estática modificada','Mejor jugada original','Mejor jugada modificada','Nodos original','Nodos modificado'];
+  const data=rows.map(r=>[r.ply,r.san,scoreString(r),scoreString(r.fruit.original),scoreString(r.fruit[key]),Number.isFinite(r.fruit.original.staticCp)?(r.fruit.original.staticCp/100).toFixed(2):'—',Number.isFinite(r.fruit[key].staticCp)?(r.fruit[key].staticCp/100).toFixed(2):'—',r.fruit.original.move,r.fruit[key].move,r.fruit.original.nodes,r.fruit[key].nodes]);
+  const scroll=node('div');scroll.className='chess-scroll';scroll.append(table(headers,data));detail.append(scroll,button('Exportar comparación CSV',()=>save(g.id+'-fruitfx.csv',csv([headers,...data]),'text/csv')),button('Exportar JSON',()=>save(g.id+'-fruitfx.json',JSON.stringify({game:g.id,rows},null,2),'application/json')));
+  const p=node('input');p.type='number';p.min=0;p.max=rows.length-1;p.value=0;const trace=node('section');
+  function show(){const r=rows[Math.min(rows.length-1,Math.max(0,Math.trunc(+p.value)||0))],t=r.trace;trace.replaceChildren(node('p',r.fen));if(!t||t.cp===null){trace.append(node('p','No hay evaluación estática: jaque o posición terminal.'));return}
+   trace.append(node('p','Fase original: '+t.phase+'/256 · multiplicadores de tablas: '+(t.draw||[]).join('/')),table(['Componente (cp antes de fase)','Apertura','Final'],Object.entries(t.terms).map(([k,v])=>[k,...v])));
+  }p.onchange=show;detail.append(node('h3','Desglose estático de Fruit original'),p,trace);show();
+ }
+ async function chooseGame(){
+  const token=++epoch,cur=initial.find(x=>x.kind===source.value);state=null;detail.replaceChildren(node('p','Cargando y validando partida…'));
+  try{if(!choice.value)throw Error('No hay partidas que coincidan');
+   await verifyBytes(sourceRoot,'manifest.json',cur.m.config.corpusManifestSha256);
+   const g=await loadGame(choice.value),e=cur.m.games.find(x=>x.id===g.id);
+   await verifyBytes(sourceRoot,'games/'+g.id+'.json',e.sourceSha256);
+   const rows=joinFruitGame(g,await get(new URL('games/'+g.id+'.json',cur.base)),cur.m);
+   if(token!==epoch||!active())return;state={g,rows};display();
+  }catch(e){if(token===epoch&&active())detail.replaceChildren(node('p',e.message))}
+ }
+ function chooseSet(){
+  const cur=initial.find(x=>x.kind===source.value);totals.replaceChildren(node('h3','Resultados '+(cur.m.complete?'completos':'preliminares')+' · '+cur.m.positions.toLocaleString()+' posiciones'),summaryTable(cur.m),button('Exportar manifiesto y métricas',()=>save('fruitfx-'+cur.kind+'.json',JSON.stringify(cur.m,null,2),'application/json')));
+  const diagnostic=node('section');totals.append(diagnostic);
+  get(new URL('ablation.json',cur.base)).then(a=>{
+    if(!active()||source.value!==cur.kind||a.schema!=='fruitfx-static-ablation-v1'||a.corpusManifestSha256!==cur.m.config.corpusManifestSha256)return;
+    diagnostic.append(node('h3','Ablación estática · diagnóstico sin búsqueda'),table(['Componente omitido','MAE Fruit validación','MAE SF validación','MAE Fruit prueba'],a.results.map(x=>[x.omitted||'Ninguno',fmt(x.validation.againstFruitStatic.mae),fmt(x.validation.againstStockfishSearch.mae),fmt(x.test?.againstFruitStatic?.mae)])));
+    const d=node('details');d.append(node('summary','Correlaciones entre componentes (entrenamiento)'),table(['Componente',...Object.keys(a.trainingCorrelation)],Object.entries(a.trainingCorrelation).map(([k,r])=>[k,...Object.values(r).map(fmt)])));diagnostic.append(d,node('p',a.warning));
+  }).catch(()=>{if(active()&&source.value===cur.kind)diagnostic.append(node('p','Ablaciones pendientes.'))});
+  updateChoices();chooseGame();
+ }
+ source.onchange=chooseSet;choice.onchange=chooseGame;variant.onchange=display;q.oninput=()=>{updateChoices();chooseGame()};chooseSet();
+ for(const root of [ROOT,REMOTE])try{
+  const t=await get(new URL('tournament.json',root));if(t.schema!=='fruitfx-tournament-v1'||t.config.corpusManifestSha256!==initial[0].m.config.corpusManifestSha256)continue;
+  if(!active())return;matches.append(node('h3','Torneo piloto emparejado · '+t.config.ms+' ms/jugada'),table(['A','B','V','T','D','Sin resolver','Elo relativo A−B'],t.results.map(r=>[MODEL_NAMES[r.a]||r.a,MODEL_NAMES[r.b]||r.b,r.wins,r.draws,r.losses,r.unresolved,fmt(r.relativeElo)])),node('p',t.warning));return;
+ }catch{}
+ if(active())matches.append(node('p','Torneo: resultados aún no publicados.'));
+}

@@ -260,3 +260,9 @@ Nuevo botón **◈ Acotación exponencial** en el graficador de nPrimos. Busca d
 El módulo solo acepta valores Y positivos; los intervalos acotan los puntos medidos, **no todos los valores intermedios ni futuros**. Las restricciones de decimales y magnitud se aplican a coeficientes y parámetros; si no es posible construir una pareja de cotas bajo esas restricciones, el sistema lo informa y no inventa resultados. La clasificación de candidatas combina MAPE del centro y un término adicional de anchura relativa, que también se informa por separado. Para tramos, las curvas publicadas en Desmos incluyen una restricción de dominio.
 
 Pruebas: `node tests/envelope-core.test.mjs`, `node tests/envelope-agua.test.mjs`, `python tests/envelope-browser.py`.
+## Fruit Optimization Lab (Fruit-FX)
+En Ajedrez, Datos > Comparar Fruit-FX, o Investigación > Fruit Optimization Lab.
+Compara Stockfish del corpus, Fruit 2.1 y variantes Exact/Unified, con trazas
+estáticas, métricas y ablaciones. Piloto precalculado; el corpus completo y el
+torneo se generan mediante [Fruit-FX Actions](https://github.com/magalarza726-del/Mate-fx/actions/workflows/fruit-lab.yml).
+Documentación: [CHESS_RESEARCH.md](docs/CHESS_RESEARCH.md).

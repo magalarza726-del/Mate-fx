@@ -114,3 +114,41 @@ Se conservan material, F11, F2, F10 y F12 sin ajustar coeficientes, más cascada
 Presupuestos de evaluaciones nuevas 5/10/20/50/100/200; esfuerzo ordinal estricto 100/400/800/1600: costo de fórmula 1/7/14/15/18 más una unidad por visita/inspección de ordenamiento/acceso cache. Generación de legales, aritmética del motor y actualización incremental no calibradas como coste humano. 540 configuraciones (6×10×9), 48 ablaciones (sin caché, alfa-beta, incremental o rondas parciales en q3, presupuestos 50/200), cuatro controles previos, 592 en total sobre 376 posiciones (222592 búsquedas). Selección de perfil solo por validación, Top1+.2Top3-.0005pérdida-.1frecuencia absoluta de omisión de mate; para F11 solo perfiles con quietud. Prueba interna/externa anterior exploratoria. Intervalos pareados por posición sin corrección múltiple, pérdida solo pares comparables. Frontera de Pareto en validación.
 Prueba final nueva: objetivo 120 juegos Lichess, mínimo 80, bloqueo por jugadores, id, FEN observado y alternativas H1 respecto corpus original y anterior externo (incluye hojas H2 del original). Etiqueta Stockfish18 Lite congelado a 100000 nodos por alternativa; no equiparar directamente con cifras previas a 20000. Selección congelada antes de usar etiquetas nuevas; 60 ganadores más 4 controles. Si no se logra mínimo, flujo de validación independiente falla explícitamente sin sustituir datos; torneo independiente continúa.
 Torneo final: 24 ganadores (6 modelos × evaluaciones 50/200 y esfuerzo 400/1600) + cuatro controles legacy; 20 aperturas distintas de seis semijugadas del corpus original, no utilizadas previamente en torneos (exclusión de id y posición tras 4 plies); colores invertidos, 4 anclas nominales UCI_Elo 1320/1500/1800/2100, 160 partidas por configuración, 4480 total. Referencia mismo motor hash y 20000 nodos; Elo nominal, no rating humano. Comparación pareada por apertura con F11 en igual presupuesto. Directo: 15 parejas ×2 esfuerzos ×20 aperturas ×2 colores =1200 juegos, sin Stockfish. Censura partidas de 300 plies sin resolver, reporta límites; revalida jugadas y resultado desde PGN/movimientos. Bootstrap por apertura; no asumir diferencias pequeñas como concluyentes. Conservar datos crudos como artefactos. Entrenador Investigación final: respuesta del usuario UCI, límites, trazas, conteos y los cuatro informes descargables. No se afirma que una simulación de esfuerzo ordinal sustituya una prueba humana; protocolo humano existente sigue siendo externo al experimento.
+
+## Fruit Optimization Lab · Fruit-FX (primera etapa)
+
+Desde Datos > Comparar Fruit-FX o Investigación > Fruit Optimization Lab.
+Reutiliza el corpus oficial sin modificar sus archivos ni resultados Stockfish.
+Los sidecars `assets/lmm/chess/fruit-lab-data/{pilot,full}/games` se unen por ID,
+FEN, semijugada y SHA-256 del original. El manifiesto conserva procedencia,
+presupuesto, perspectiva blanca y hashes de compilaciones. Los resultados
+indican mates por separado y las métricas numéricas excluyen scores acotados.
+Los valores centipawn de motores diferentes no tienen calibración equivalente.
+
+Tres brazos: Fruit 2.1 (evaluador original con adaptador común), Exact
+(material común y fase algebraica sin alterar redondeo) y Unified (fase
+unificada para seis pares de coeficientes, sin eliminar seguridad del rey o
+peones pasados). El piloto local comprende 12 partidas, 953 posiciones, a
+100.000 nodos; Exact coincide en todas las puntuaciones, profundidad y nodos,
+así como las 952 decisiones no terminales. Unified es exploratorio.
+
+El workflow `fruit-lab.yml` compila fuentes verificadas, comprueba una partida
+y evalúa 1.000 partidas en veinte lotes, con checkpoints por partida y artefactos
+parciales; los jobs fallidos se pueden reintentar conservando checkpoints
+compatibles. Solo se publica el corpus completo después de verificar los
+PGN/FEN, hashes, puntuaciones y equivalencia. El torneo piloto independiente
+usa cinco parejas de motores, 12 aperturas con colores invertidos, 120 juegos
+a 100 ms/jugada, reglas python-chess y cap 240 plies adicionales. Inconclusas
+censuradas, no tablas automáticas. Stockfish 18 Lite WASM congelado al hash
+del corpus. Elo relativo experimental, no rating FIDE/CCRL. El reducido
+número de aperturas no demuestra no inferioridad.
+
+`study.py` realiza diagnósticos estáticos por grupo de componentes: correlaciones
+en entrenamiento, omisión de un término, selección por validación y prueba
+interna para tres finalistas; se excluyen FEN compartidos entre particiones.
+No modifica búsqueda ni atribuye fuerza a una ablación offline. Falta confirmar
+en corpus externo fresco, compilar y enfrentar las variantes de ablación
+seleccionadas, medir latencia estricta y prueba humana.
+
+Procedencia y licencia: `engines/fruit/README.md`. Código original descargado
+y comprobado por SHA-256; no se publica un binario sin fuentes correspondientes.
