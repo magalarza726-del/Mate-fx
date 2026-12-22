@@ -1,0 +1,129 @@
+name: Fruit-FX fase 13 - validación de candidatas (1000 posiciones)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage13.yml','scripts/fruitfx/stage13.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage13-confirmation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: decision-complete
+          path: work/reference-artifact
+          run-id: 51059588951
+          github-token: ${{ github.token }}
+      - run: |
+          cp "$(find work/reference-artifact -name decision-plan.json -type f)" work/decision-plan.json
+          python scripts/fruitfx/stage13.py plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Stockfish 18 Lite fijado por SHA
+        run: |
+          mkdir -p work/sf
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "work/sf/stockfish-18-lite-single.$ext"; done
+      - name: Prueba real de la referencia y las tres políticas
+        run: |
+          python scripts/fruitfx/stage13.py evaluate --split validation --shard 0 --smoke --out work/smoke --run-id '${{ github.run_id }}'
+          python scripts/fruitfx/stage13.py evaluate --split test --shard 0 --smoke --out work/smoke --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validation-inputs
+          path: |
+            work/validation-plan.json
+            work/decision-plan.json
+          retention-days: 90
+  evaluate:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        split: [validation,test]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: validation-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Stockfish 18 Lite fijado por SHA
+        run: |
+          mkdir -p work/sf
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "work/sf/stockfish-18-lite-single.$ext"; done
+      - run: python scripts/fruitfx/stage13.py evaluate --split '${{ matrix.split }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-results-${{ matrix.split }}-${{ matrix.shard }}
+          path: work/validation-results/*.json
+          if-no-files-found: warn
+          retention-days: 90
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: validation-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: validation-results-*-*
+          path: work/validation-results
+          merge-multiple: true
+      - run: python scripts/fruitfx/stage13.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validation-complete
+          path: |
+            work/validation-results/raw.json
+            work/validation-plan.json
+            assets/lmm/chess/fruit-lab-data/stage13/assessment.json
+          retention-days: 90
+      - name: Publicar fase 13
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage13/assessment.json
+          git commit -m 'Fruit-FX phase 13: publish 1000-position policy confirmation'
+          git pull --rebase origin main
+          git push origin HEAD:main
