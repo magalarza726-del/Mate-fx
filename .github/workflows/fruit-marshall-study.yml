@@ -1,0 +1,39 @@
+name: Marshall 1918 isolated four-engine study
+on:
+  push:
+    branches: ['study/marshall-1918']
+    paths: ['.github/workflows/fruit-marshall-study.yml','scripts/fruitfx/marshall_study.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/marshall-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Download pinned Stockfish 18 Lite
+        run: |
+          mkdir -p work/sf
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "work/sf/stockfish-18-lite-single.$ext"; done
+          echo '80eff4db8e42b676bea3a9521ce3df6d2e305e12fcec2ad59f153320e09b0892  work/sf/stockfish-18-lite-single.js' | sha256sum -c -
+          echo 'a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1  work/sf/stockfish-18-lite-single.wasm' | sha256sum -c -
+      - run: python scripts/fruitfx/marshall_study.py work/marshall-build work/sf/stockfish-18-lite-single.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marshall-evaluations
+          path: work/marshall-study.json
