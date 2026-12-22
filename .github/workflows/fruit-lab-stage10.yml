@@ -1,0 +1,104 @@
+name: Fruit-FX fase 10 - selección estática de jugadas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage10.yml','scripts/fruitfx/stage10.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage10-decision
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/stage10.py selftest
+      - run: python scripts/fruitfx/stage10.py plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decision-plan
+          path: work/decision-plan.json
+          retention-days: 90
+  evaluate:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        split: [validation, test]
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: decision-plan, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Stockfish 18 Lite fijado por SHA
+        run: |
+          mkdir -p work/sf
+          BASE=https://raw.githubusercontent.com/magalarza726-del/OmegaZero/b4f9cfce0d3893dc76ef868c6d721d523a15acad/public/engine
+          for ext in js wasm; do curl -fL --retry 3 "$BASE/stockfish-18-lite-single.$ext" -o "work/sf/stockfish-18-lite-single.$ext"; done
+      - name: Evaluar candidatas legales
+        run: python scripts/fruitfx/stage10.py evaluate --split '${{ matrix.split }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: decision-${{ matrix.split }}-${{ matrix.shard }}
+          path: work/decision/*.json
+          if-no-files-found: warn
+          retention-days: 90
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: decision-plan, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: decision-*-*
+          path: work/decision
+          merge-multiple: true
+      - run: python scripts/fruitfx/stage10.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decision-complete
+          path: |
+            work/decision/raw.json
+            work/decision-plan.json
+            assets/lmm/chess/fruit-lab-data/stage10/assessment.json
+          retention-days: 90
+      - name: Publicar informe verificado en laboratorio
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage10/assessment.json
+          git commit -m 'Fruit-FX phase 10: publish verified static decision study'
+          git pull --rebase origin main
+          git push origin HEAD:main
