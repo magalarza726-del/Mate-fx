@@ -1,0 +1,144 @@
+name: Fruit-FX · fase única local, matrices y material
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage7.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fruit-fx-stage7
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/build.py --stage3 --models original fx3 --out work/stage7-build --jobs 4
+      - run: python scripts/fruitfx/stage7_build.py --builds work/stage7-build --jobs 4
+      - run: python scripts/fruitfx/stage7.py plan --builds work/stage7-build
+      - run: echo "91a573737612064f61ce9eb913645bbadb9f185c4b6544d09dad3c0547f6a1b7  work/stage7-build/plan.json" | sha256sum -c -
+      - run: python scripts/fruitfx/stage7.py evaluate --builds work/stage7-build --out work/smoke --smoke --shard 4
+      - run: python scripts/fruitfx/stage7.py match --builds work/stage7-build --out work/smoke --candidate single_local --smoke
+      - run: python scripts/fruitfx/stage7.py match --builds work/stage7-build --out work/smoke --candidate compact_phase3 --smoke
+      - name: Pack corresponding GPL sources
+        run: tar -czf work/stage7-build/sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage7-build original fx3 pst_compact phase3 compact_phase3 pst_linear mat90 mat_quarter mat_round fixed_mid single_local single_linear compact_nopat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage7-build
+          path: |
+            work/stage7-build/builds.json
+            work/stage7-build/stage7-builds.json
+            work/stage7-build/fit.json
+            work/stage7-build/plan.json
+            work/stage7-build/*/src/fruit
+            work/stage7-build/sources.tar.gz
+          overwrite: true
+          retention-days: 90
+  evaluate:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage7-build, path: work/stage7-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage7-eval-${{ matrix.shard }}', path: work/eval}
+      - run: chmod +x work/stage7-build/*/src/fruit
+      - run: python scripts/fruitfx/stage7.py evaluate --builds work/stage7-build --out work/eval --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage7-eval-${{ matrix.shard }}
+          path: work/eval/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  match:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        candidate: [original,pst_compact,phase3,compact_phase3,pst_linear,mat90,mat_quarter,mat_round,fixed_mid,single_local,single_linear,compact_nopat]
+        shard: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage7-build, path: work/stage7-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage7-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage7-build/*/src/fruit
+      - run: python scripts/fruitfx/stage7.py match --builds work/stage7-build --out work/matches --candidate ${{ matrix.candidate }} --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage7-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  publish-evaluation:
+    needs: [build,evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage7-build, path: work/stage7-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage7-eval-*', path: work/eval, merge-multiple: true}
+      - run: python scripts/fruitfx/stage7.py merge-eval --builds work/stage7-build --out work/eval --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage7-assessment-raw
+          path: work/eval/stage7-assessment-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage7.sh assessment.json
+  publish-tournament:
+    needs: [build,match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage7-build, path: work/stage7-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage7-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage7.py merge-matches --builds work/stage7-build --out work/matches --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage7-tournament-raw
+          path: work/matches/stage7-tournament-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage7.sh tournament.json
