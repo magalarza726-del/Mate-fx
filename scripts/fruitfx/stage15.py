@@ -21,6 +21,11 @@ SOURCE={
  'women':'https://theweekinchess.com/assets/files/pgn/olymw24.pgn',
  'fide':'https://ratings.fide.com/download/standard_sep24frl.zip',
 }
+SOURCE_SHA={
+ 'fide':'02fddf4aa7edfb9ce12dabb6611391e5e875606733fcdbf57b4e402937c52d8d',
+ 'open':'923bdc9dba9c19fc5b7ef124c9aa4e112aedf886bbb62f29d4fbb96ebba348a4',
+ 'women':'be1e263582ecba6fcba46ee9f9b5d01da7e0c111dce56adca8ce4492fbf009e3',
+}
 def hk(s):return hashlib.sha256(f'{SEED}:{s}'.encode()).hexdigest()
 def mean(x):return statistics.mean(x) if x else None
 def read(p):return json.loads(p.read_text())
@@ -39,7 +44,7 @@ def parse_list(data):
     lines=s.splitlines()
     h=lines[0].lower()
     name=h.index('name');fed=h.index('fed',name)
-    rt=re.search(r'\b(?:rtg|rtng|rating|srtng|std)\b',h[fed:])
+    rt=re.search(r'\b(?:rtg|rtng|rating|srtng|std|sep24)\b',h[fed:])
     if not rt:raise ValueError(f'Unrecognized FIDE columns: {lines[0]!r}')
     start=fed+rt.start()
     idmap={};names=collections.defaultdict(list)
@@ -65,6 +70,8 @@ def band(r):
 def split(fid):return 'train' if int(hk('player:'+fid)[:8],16)%10<6 else 'test'
 def plan(a):
     p=a.inputs
+    actual={n:digest(p/f) for n,f in [('open','open.pgn'),('women','women.pgn'),('fide','fide.zip')]}
+    if actual!=SOURCE_SHA:raise ValueError(f'Historical source hash mismatch: {actual}')
     with zipfile.ZipFile(p/'fide.zip') as f:
         files=[n for n in f.namelist() if n.lower().endswith('.txt')]
         if len(files)!=1:raise ValueError(f'Unexpected FRL members {files}')
