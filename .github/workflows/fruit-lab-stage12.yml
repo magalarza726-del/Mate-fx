@@ -1,0 +1,123 @@
+name: Fruit-FX fase 12 - candidatas e incremental Single Local
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage12.yml','scripts/fruitfx/stage12.py','scripts/fruitfx/single_local_ledger.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage12-candidates
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: decision-complete
+          path: work/reference-artifact
+          run-id: 51059588951
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: depth-study-complete
+          path: work/previous-artifact
+          run-id: 51063021831
+          github-token: ${{ github.token }}
+      - run: |
+          cp "$(find work/reference-artifact -name raw.json -type f)" work/reference.json
+          cp "$(find work/reference-artifact -name decision-plan.json -type f)" work/reference-plan.json
+          cp "$(find work/previous-artifact -name depth-plan.json -type f)" work/previous-depth-plan.json
+          python scripts/fruitfx/stage12.py plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Prueba real de auditoría y búsqueda selectiva
+        run: python scripts/fruitfx/stage12.py evaluate --split validation --shard 0 --smoke --out work/smoke --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-inputs
+          path: |
+            work/reference.json
+            work/reference-plan.json
+            work/previous-depth-plan.json
+            work/candidate-plan.json
+          retention-days: 90
+  evaluate:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        split: [validation,test]
+        shard: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: candidate-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - run: python scripts/fruitfx/stage12.py evaluate --split '${{ matrix.split }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-results-${{ matrix.split }}-${{ matrix.shard }}
+          path: work/candidate-results/*.json
+          if-no-files-found: warn
+          retention-days: 90
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: candidate-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-results-*-*
+          path: work/candidate-results
+          merge-multiple: true
+      - run: python scripts/fruitfx/stage12.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-complete
+          path: |
+            work/candidate-results/raw.json
+            work/candidate-plan.json
+            assets/lmm/chess/fruit-lab-data/stage12/assessment.json
+          retention-days: 90
+      - name: Publicar fase 12
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage12/assessment.json
+          git commit -m 'Fruit-FX phase 12: publish candidate policy and incremental audit'
+          git pull --rebase origin main
+          git push origin HEAD:main
