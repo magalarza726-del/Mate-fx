@@ -1,0 +1,117 @@
+name: Fruit-FX fase 11 - escalera de 1 a 6 semijugadas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage11.yml','scripts/fruitfx/stage11.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage11-depth
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: decision-complete
+          path: work/reference-artifact
+          run-id: 51059588951
+          github-token: ${{ github.token }}
+      - run: |
+          cp "$(find work/reference-artifact -name raw.json -type f)" work/reference.json
+          cp "$(find work/reference-artifact -name decision-plan.json -type f)" work/reference-plan.json
+          python scripts/fruitfx/stage11.py selftest
+          python scripts/fruitfx/stage11.py plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Prueba real de los cuatro motores y horizonte estricto
+        run: python scripts/fruitfx/stage11.py evaluate --split validation --shard 0 --smoke --out work/smoke --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-inputs
+          path: |
+            work/reference.json
+            work/reference-plan.json
+            work/depth-plan.json
+          retention-days: 90
+  evaluate:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        split: [validation, test]
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: depth-study-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - name: Evaluar escalera y haz mental
+        run: python scripts/fruitfx/stage11.py evaluate --split '${{ matrix.split }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: depth-results-${{ matrix.split }}-${{ matrix.shard }}
+          path: work/depth-results/*.json
+          if-no-files-found: warn
+          retention-days: 90
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: depth-study-inputs, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: depth-results-*-*
+          path: work/depth-results
+          merge-multiple: true
+      - run: python scripts/fruitfx/stage11.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-study-complete
+          path: |
+            work/depth-results/raw.json
+            work/depth-plan.json
+            assets/lmm/chess/fruit-lab-data/stage11/assessment.json
+          retention-days: 90
+      - name: Publicar informe fase 11
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage11/assessment.json
+          git commit -m 'Fruit-FX phase 11: publish depth ladder and strict mental search'
+          git pull --rebase origin main
+          git push origin HEAD:main
