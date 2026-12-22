@@ -1,0 +1,309 @@
+name: Fruit-FX · fase 9 estudio extensivo externo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage9.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fruit-fx-stage9
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lichess-org/chess-openings
+          ref: 48a8c0e733facfdc9a3723fe882e51ec28014074
+          path: work/book
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/build.py --stage3 --models original fx3 --out work/stage9-build --jobs 4
+      - run: python scripts/fruitfx/stage9_build.py --builds work/stage9-build --jobs 4
+      - run: python scripts/fruitfx/stage9.py plan --builds work/stage9-build --book work/book
+      - run: echo "1709c11032fd37410c879be5ec9dfdb247025f6acf0c3a6e7b788e5441a1dc59  work/stage9-build/plan.json" | sha256sum -c -
+      - run: python scripts/fruitfx/stage9.py evaluate --builds work/stage9-build --out work/smoke --smoke --shard 4
+      - run: python scripts/fruitfx/stage9.py match --builds work/stage9-build --out work/smoke --candidate sl3 --smoke
+      - name: Pack corresponding GPL sources
+        run: tar -czf work/stage9-build/sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage9-build original fx3 single_local sl1 sl2 sl3 sl4 sl5 sl6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-build
+          path: |
+            work/stage9-build/builds.json
+            work/stage9-build/stage9-builds.json
+            work/stage9-build/fit.json
+            work/stage9-build/plan.json
+            work/stage9-build/*/src/fruit
+            work/stage9-build/sources.tar.gz
+            work/stage9-build/fruit-source.tar.gz
+          overwrite: true
+          retention-days: 90
+
+  screen-evaluate:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage9-screen-eval-${{ matrix.shard }}', path: work/eval}
+      - run: chmod +x work/stage9-build/*/src/fruit
+      - run: python scripts/fruitfx/stage9.py evaluate --round screen --builds work/stage9-build --out work/eval --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage9-screen-eval-${{ matrix.shard }}
+          path: work/eval/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  screen-match:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        candidate: [original,fx3,sl1,sl2,sl3,sl4,sl5,sl6]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage9-screen-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage9-build/*/src/fruit
+      - run: |
+          set -e
+          for ms in 100 200; do
+            python scripts/fruitfx/stage9.py match --round screen --builds work/stage9-build --out work/matches --candidate ${{ matrix.candidate }} --ms "$ms" --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage9-screen-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  screen-publish-evaluation:
+    needs: [build,screen-evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage9-screen-eval-*', path: work/eval, merge-multiple: true}
+      - run: python scripts/fruitfx/stage9.py merge-eval --round screen --builds work/stage9-build --out work/eval --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-screen-assessment-raw
+          path: work/eval/screen-assessment-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage9.sh screen-assessment.json
+  screen-publish-tournament:
+    needs: [build,screen-match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage9-screen-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage9.py merge-matches --round screen --builds work/stage9-build --out work/matches --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-screen-tournament-raw
+          path: work/matches/screen-tournament-raw.json
+          retention-days: 90
+          overwrite: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-selection
+          path: |
+            assets/lmm/chess/fruit-lab-data/stage9/selection.json
+            assets/lmm/chess/fruit-lab-data/stage9/screen-tournament.json
+          overwrite: true
+          retention-days: 90
+      - run: bash scripts/fruitfx/publish-stage9.sh screen-tournament.json selection.json
+
+  confirm-build:
+    needs: [build,screen-publish-tournament]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-selection, path: work/stage9-build}
+      - run: |
+          chmod +x work/stage9-build/*/src/fruit
+          python -c 'import sys;sys.path.insert(0,"scripts/fruitfx");from build import SHA256,digest;from pathlib import Path;assert digest(Path("work/stage9-build/fruit-source.tar.gz"))==SHA256'
+          mkdir -p work/stage9-build/upstream
+          tar -xzf work/stage9-build/fruit-source.tar.gz -C work/stage9-build/upstream
+      - run: python scripts/fruitfx/stage9_build.py --builds work/stage9-build --selection work/stage9-build/selection.json --jobs 4
+      - run: python scripts/fruitfx/stage9.py evaluate --round confirm --builds work/stage9-build --out work/smoke --smoke --shard 4
+      - run: python scripts/fruitfx/stage9.py match --round confirm --builds work/stage9-build --out work/smoke --candidate combo --smoke
+      - run: tar -czf work/stage9-build/combo-sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage9-build combo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-confirm-build
+          path: |
+            work/stage9-build/stage9-builds.json
+            work/stage9-build/confirm-builds.json
+            work/stage9-build/selection.json
+            work/stage9-build/screen-tournament.json
+            work/stage9-build/fit.json
+            work/stage9-build/plan.json
+            work/stage9-build/*/src/fruit
+            work/stage9-build/combo-sources.tar.gz
+          overwrite: true
+          retention-days: 90
+
+  confirm-evaluate:
+    needs: confirm-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-confirm-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage9-confirm-eval-${{ matrix.shard }}', path: work/eval}
+      - run: chmod +x work/stage9-build/*/src/fruit
+      - run: python scripts/fruitfx/stage9.py evaluate --round confirm --builds work/stage9-build --out work/eval --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage9-confirm-eval-${{ matrix.shard }}
+          path: work/eval/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  confirm-match:
+    needs: confirm-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        candidate: [original,fx3,final1,final2,combo]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-confirm-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage9-confirm-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage9-build/*/src/fruit
+      - run: |
+          set -e
+          for ms in 250 500; do
+            python scripts/fruitfx/stage9.py match --round confirm --builds work/stage9-build --out work/matches --candidate ${{ matrix.candidate }} --ms "$ms" --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage9-confirm-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  confirm-publish-evaluation:
+    needs: [confirm-build,confirm-evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-confirm-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage9-confirm-eval-*', path: work/eval, merge-multiple: true}
+      - run: python scripts/fruitfx/stage9.py merge-eval --round confirm --builds work/stage9-build --out work/eval --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-confirm-assessment-raw
+          path: work/eval/confirm-assessment-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage9.sh confirm-assessment.json
+  confirm-publish-tournament:
+    needs: [confirm-build,confirm-match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage9-confirm-build, path: work/stage9-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage9-confirm-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage9.py merge-matches --round confirm --builds work/stage9-build --out work/matches --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-confirm-tournament-raw
+          path: work/matches/confirm-tournament-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage9.sh confirm-tournament.json
