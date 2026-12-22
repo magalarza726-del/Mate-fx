@@ -1,0 +1,115 @@
+name: Fruit-FX fase 14 - Elo de Single Local con prefiltro 4
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage14.yml','scripts/fruitfx/stage14.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage14-elo
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - run: python scripts/fruitfx/stage14.py plan
+      - name: Equivalencia con fase 13 a cuatro semijugadas
+        run: python scripts/fruitfx/stage14.py equivalence
+      - name: Prueba de juego de cuatro rivales
+        run: |
+          for arm in static4 single_local_depth4 original_depth4 original_100ms; do
+            python scripts/fruitfx/stage14.py match --arm "$arm" --smoke --out work/smoke --run-id '${{ github.run_id }}'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elo-plan
+          path: work/elo-plan.json
+          retention-days: 90
+  matches:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        arm: [static4,single_local_depth4,original_depth4,original_100ms]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: elo-plan, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/stage9-build
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with:
+          name: elo-match-${{ matrix.arm }}-${{ matrix.shard }}
+          path: work/elo-results
+      - run: python scripts/fruitfx/stage14.py match --arm '${{ matrix.arm }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: elo-match-${{ matrix.arm }}-${{ matrix.shard }}
+          path: work/elo-results/*.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 90
+  publish:
+    needs: matches
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: elo-plan, path: work}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: elo-match-*
+          path: work/elo-results
+          merge-multiple: true
+      - run: python scripts/fruitfx/stage14.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elo-complete
+          path: |
+            work/elo-results/raw.json
+            work/elo-plan.json
+            assets/lmm/chess/fruit-lab-data/stage14/assessment.json
+          retention-days: 90
+      - name: Publicar Elo relativo comprobado
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage14/assessment.json
+          git commit -m 'Fruit-FX phase 14: publish verified relative Elo'
+          git pull --rebase origin main
+          git push origin HEAD:main
