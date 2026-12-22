@@ -1,0 +1,142 @@
+name: Fruit-FX · combinaciones compactas y fases discretas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage6.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fruit-fx-stage6
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - run: python scripts/fruitfx/build.py --stage3 --models original fx3 --out work/stage6-build --jobs 4
+      - run: python scripts/fruitfx/stage6_build.py --builds work/stage6-build --jobs 4
+      - run: python scripts/fruitfx/stage6.py plan --builds work/stage6-build
+      - run: python scripts/fruitfx/stage6.py evaluate --builds work/stage6-build --out work/smoke --smoke
+      - run: python scripts/fruitfx/stage6.py match --builds work/stage6-build --out work/smoke --candidate combo_phase3 --smoke
+      - name: Pack corresponding GPL sources
+        run: tar -czf work/stage6-build/sources.tar.gz --exclude='*.o' --exclude='*/src/fruit' --exclude='.depend' -C work/stage6-build original fx3 pst_compact terms_fit ck ck_nopat ck_no7 ck_both k_both phase2 phase3 combo_phase2 combo_phase3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage6-build
+          path: |
+            work/stage6-build/builds.json
+            work/stage6-build/stage6-builds.json
+            work/stage6-build/fit.json
+            work/stage6-build/plan.json
+            work/stage6-build/*/src/fruit
+            work/stage6-build/sources.tar.gz
+          overwrite: true
+          retention-days: 90
+  evaluate:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage6-build, path: work/stage6-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage6-eval-${{ matrix.shard }}', path: work/eval}
+      - run: chmod +x work/stage6-build/*/src/fruit
+      - run: python scripts/fruitfx/stage6.py evaluate --builds work/stage6-build --out work/eval --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage6-eval-${{ matrix.shard }}
+          path: work/eval/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  match:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        candidate: [original,pst_compact,terms_fit,ck,ck_nopat,ck_no7,ck_both,k_both,phase2,phase3,combo_phase2,combo_phase3]
+        shard: [0,1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage6-build, path: work/stage6-build}
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage6-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/matches}
+      - run: chmod +x work/stage6-build/*/src/fruit
+      - run: python scripts/fruitfx/stage6.py match --builds work/stage6-build --out work/matches --candidate ${{ matrix.candidate }} --shard ${{ matrix.shard }} --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage6-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/matches/
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 90
+  publish-evaluation:
+    needs: [build,evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage6-build, path: work/stage6-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage6-eval-*', path: work/eval, merge-multiple: true}
+      - run: python scripts/fruitfx/stage6.py merge-eval --builds work/stage6-build --out work/eval --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage6-assessment-raw
+          path: work/eval/stage6-assessment-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage6.sh assessment.json
+  publish-tournament:
+    needs: [build,match]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage6-build, path: work/stage6-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage6-match-*', path: work/matches, merge-multiple: true}
+      - run: python scripts/fruitfx/stage6.py merge-matches --builds work/stage6-build --out work/matches --run-id "${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage6-tournament-raw
+          path: work/matches/stage6-tournament-raw.json
+          retention-days: 90
+          overwrite: true
+      - run: bash scripts/fruitfx/publish-stage6.sh tournament.json
