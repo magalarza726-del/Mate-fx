@@ -1,0 +1,438 @@
+[
+  {
+    "label": "Inicial",
+    "moves": [],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 0,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 0
+  },
+  {
+    "label": "1.e4",
+    "moves": [
+      "e2e4"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 10,
+      "pawns": 0,
+      "activity": 37,
+      "king": -14,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 33
+  },
+  {
+    "label": "1...e5",
+    "moves": [
+      "e2e4",
+      "e7e5"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 0,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 0
+  },
+  {
+    "label": "2.Ac4",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 20,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 20
+  },
+  {
+    "label": "2...Cc6",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -40,
+      "pawns": 0,
+      "activity": 5,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -35
+  },
+  {
+    "label": "3.Dh5",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6",
+      "d1h5"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -40,
+      "pawns": 0,
+      "activity": 23,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -17
+  },
+  {
+    "label": "3...Cf6",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6",
+      "d1h5",
+      "g8f6"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -80,
+      "pawns": 0,
+      "activity": 18,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -62
+  },
+  {
+    "label": "1.d4",
+    "moves": [
+      "d2d4"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 10,
+      "pawns": 0,
+      "activity": 33,
+      "king": -4,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 39
+  },
+  {
+    "label": "1.Cf3",
+    "moves": [
+      "g1f3"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 40,
+      "pawns": 0,
+      "activity": 15,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 55
+  },
+  {
+    "label": "3...g6",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6",
+      "d1h5",
+      "g7g6"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -45,
+      "pawns": 0,
+      "activity": 11,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -34
+  },
+  {
+    "label": "3...De7",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6",
+      "d1h5",
+      "d8e7"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -50,
+      "pawns": 0,
+      "activity": 42,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -8
+  },
+  {
+    "label": "4.Dxf7#",
+    "moves": [
+      "e2e4",
+      "e7e5",
+      "f1c4",
+      "b8c6",
+      "d1h5",
+      "g8f6",
+      "h5f7"
+    ],
+    "fen": null,
+    "terms": {},
+    "draw": null,
+    "cp": null
+  },
+  {
+    "label": "Ejemplo peón pasado",
+    "moves": null,
+    "fen": "4k3/8/4P3/8/8/8/4K3/8 w - - 0 1",
+    "terms": {
+      "material": 85,
+      "pst": 10,
+      "pawns": -20,
+      "activity": 0,
+      "king": 10,
+      "passer": 66,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      2,
+      256
+    ],
+    "cp": 151
+  },
+  {
+    "label": "Ejemplo peón aislado doblado",
+    "moves": null,
+    "fen": "r3k2r/ppp2ppp/8/8/2P5/2P5/P4PPP/R3K2R w KQkq - 0 1",
+    "terms": {
+      "material": 0,
+      "pst": 15,
+      "pawns": -60,
+      "activity": 0,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      171
+    ],
+    "cp": -45
+  },
+  {
+    "label": "1.e4 c5",
+    "moves": [
+      "e2e4",
+      "c7c5"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 31,
+      "king": -14,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 17
+  },
+  {
+    "label": "1.d4 d5",
+    "moves": [
+      "d2d4",
+      "d7d5"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 0,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 0
+  },
+  {
+    "label": "1.d4 Cf6",
+    "moves": [
+      "d2d4",
+      "g8f6"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": -30,
+      "pawns": 0,
+      "activity": 18,
+      "king": -4,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": -16
+  },
+  {
+    "label": "1.Cf3 d5",
+    "moves": [
+      "g1f3",
+      "d7d5"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 30,
+      "pawns": 0,
+      "activity": -18,
+      "king": 4,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 16
+  },
+  {
+    "label": "1.Cf3 Cf6",
+    "moves": [
+      "g1f3",
+      "g8f6"
+    ],
+    "fen": null,
+    "terms": {
+      "material": 0,
+      "pst": 0,
+      "pawns": 0,
+      "activity": 0,
+      "king": 0,
+      "passer": 0,
+      "patterns": 0
+    },
+    "draw": [
+      16,
+      16,
+      0
+    ],
+    "cp": 0
+  }
+]
