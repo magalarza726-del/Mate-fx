@@ -1,0 +1,25 @@
+# Fase 19 — simplificar la búsqueda humana con SLS
+
+SLS es el binario congelado `patterns__pst_q` de fase 18 (–2,43 Elo relativos a SL, IC conservador [–17,48,+12,69]; adopción de estudio, no prueba de equivalencia). No se cambia ningún peso, matriz o término evaluador. La fase 14 mostró que prefiltro4 ganó al cálculo estático4, pero perdió todas las 200 partidas contra SL nativo profundidad 4; la búsqueda selectiva requiere mejoras, no solo reducción de evaluaciones.
+
+## Métodos congelados antes del experimento
+Todos los brazos usan el mismo binario SLS. En jaque no terminal el motor no devuelve evaluación estática: se usa diferencia de material, se registra el sustituto y no se presenta como SLS completo. Terminales exactos (mate/ahogado/tablas automáticas). La comparación del mejor y peor valor alterna según el jugador. Orden de desempate UCI determinista.
+
+| ID | Prefiltro raíz / retenidas | Interiores propias | Interiores rival | Horizonte |
+|---|---:|---:|---:|---:|
+| legacy4 | 10 / 3 | 4 / 2 | 4 / 2 | 4 |
+| line4 | 6 / 3 | 2 / 1 | 2 / 1 | 4 |
+| guard4 | 8 / 3 | 2 / 1 | 3 / 2 | 4 |
+| adaptive6 | 8 / 3 | 2 / 1 | 3 / 2 | 4, hasta 6 |
+
+Formato pantalla/retención: se ordenan todos los movimientos legales por ganancia de captura/promoción + cambio PST de pieza movida/capturada - riesgo de perder la pieza movida + 30 por jaque + 10 por enroque. Para piezas atacadas sin defendientes se usa su valor, si defendidas se usa max(0, valor – atacante más barato). Exclusión de PST de dama para hipótesis nuevas; legacy4 conserva el prefiltro histórico, incluyendo PST de dama, solo como referencia; su evaluación completa sí es SLS. Mate inmediato precede el resto. En el conjunto prefiltrado se aplica evaluación SLS. La última capa considera todos los movimientos de su pantalla, excepto adaptive6 en capa 4.
+
+Guard4/adaptive6 reservan un candidato forzante en cada lista de al menos 2 si no hay ninguno; forzante = jaque, promoción o captura con ganancia nominal al menos igual al riesgo de perder pieza movida. Adicionalmente, a una evaluación completa añaden desde la perspectiva del jugador al turno la mitad (truncada) del mayor beneficio geométrico adverso para el otro bando: mayor valor de pieza enemiga atacada sin defensa, o max(0, valor – atacante más barato) si defendida. Se trata de una heurística de amenaza, no SEE ni captura legal verificada (clavadas y ataques condicionados pueden inducir error). Se cuentan piezas inspeccionadas. No se cambia la fórmula del SLS base. Adaptive6 extiende cada rama retenida al cuarto ply únicamente si el último movimiento fue captura/promoción/jaque, la posición está en jaque o la amenaza geométrica es ≥85 cp; a profundidades 5–6 prefiltra dos, conserva una continuación, acaba siempre a seis como máximo. Compara horizontes mixtos; riesgo de sesgo se mide, no se asume mejora. No existe búsqueda oculta de siete o más plies. El control nativo (profundidad nominal 2/4/6 y 250 ms) puede hacer extensiones y no es un presupuesto humano comparable.
+
+## Mediciones
+- 1191 posiciones del test fase 16 reutilizado, mismas referencias completas Stockfish 18 Lite profundidad 14; 9 brazos, 10.719 decisiones. Referencias no consultadas para elegir jugadas.
+- Pérdida WDL/cp, mediana, frecuencia de pérdidas >100 cp y >20 pp WDL, mejor jugada/mates, retención de mejores en pantalla y lista raíz, por apertura/medio/final/jaque, diferencias pareadas por jugador y equivalencia descriptiva FIDE (sin extrapolación ni rating competitivo).
+- Coste: posiciones con evaluación (scored), evaluaciones SLS completas, sustituciones en jaque, terminales, movimientos prefiltrados, piezas inspeccionadas, extensiones, media/mediana/p90/máximo, tiempo de ordenador solo diagnóstico. No afirmar que una inspección de pieza cuesta igual que una evaluación o que un número de nodos mide tiempo humano. 
+- 120 aperturas de 120 familias (56 familias no presentes en fase 18; 64 recurrentes), partidas train de fase 16 distintas de fase 18 y FEN distintas de raíces fase16 y aperturas fase18. 80 Samarcanda, 20 Europeo, 20 Reykjavik. Ambos colores, 240 partidas por comparación: tres métodos vs legacy4, guard4/adaptive6 vs SLS nativo profundidad 4, guard4 vs nativo profundidad 2. Total 1440 partidas, 72 lotes. Límite 320 semijugadas adicionales, sin adjudicar por evaluación. Resultados pendientes no se convierten en tablas.
+- Comparación primaria guard4 vs legacy4, margen −10 Elo y bootstrap por familia; secundarios ajustados por sus 5 contrastes. Selección posterior por compromiso calidad/coste, no decisión automática; no inferioridad exige intervalo conservador inferior ≥−10 Elo. El estudio sigue siendo cribado, no prueba humana, ni validación independiente tras selección.
+- Pruebas de mate inmediato, en passant, promoción, enroque, posición en jaque, posición inicial, legalidad/PV, ausencia de mutaciones y reproducción exacta de legacy4 contra Strict4. Smoke de panel y juego, publicación de datos crudos y SHA de artefactos, replay al agregar. Resultados anteriores preservados.
