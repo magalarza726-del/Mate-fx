@@ -1,0 +1,13 @@
+# Fase 18 — confirmación del candidato sin patrones y PST de dama
+
+Candidato primario: `patterns__pst_q`, exactamente el binario de fase 17, sin modificar pesos ni búsqueda. El control es el binario congelado Single Local. Las dos ablaciones individuales `patterns` y `pst_q` son controles secundarios. Quitar PST de dama no elimina su movilidad, material ni bono de séptima. Quitar patrones omite los ocho patrones discretos de alfil/torre bloqueados o atrapados. Mantener Single Local hasta demostrar no inferioridad.
+
+## Fuerza
+360 aperturas nuevas respecto a los FEN de los torneos de fase 9/17 y raíces de fase 16, seleccionadas de prefijos de partidas train de fase 16 a 14/16/18/20/22 semijugadas, no terminales ni en jaque, diferencia de material guía <=100 cp. 240 Samarcanda, 60 Europeo, 60 Reykjavik; una por partida, máximo seis por familia FEN4 después de 6 semijugadas, selección fija y sin evaluar la fuerza. No se afirma independencia absoluta: se reutilizan partidas de fase 16, aunque no son las posiciones de raíz medidas en esa fase. Fase 16 test reservada para calidad de decisión.
+Ambos colores y 250/500 ms, 1440 partidas por variante, 4320 total (108 lotes de 40 partidas). Cap 320 semijugadas adicionales sin adjudicación por evaluación, hash 64 MB, sin libro. Elo relativo entre partidas resueltas; informar incertidumbre por no resueltas y bootstrap por familia de seis semijugadas. Candidato primario pooled, margen -10 Elo e IC95 conservador; controles secundarios y tiempos individuales con ajuste por familia. No inferir Elo FIDE ni equivalencia si el IC no acredita no inferioridad.
+
+## Calidad de decisión y simplificación mental
+1.191 posiciones test de fase 16 con todos los movimientos de referencia válidos Stockfish 18 Lite MultiPV profundidad 14, recuperados del artefacto congelado (SHA del raw fijado). Cada uno de los cuatro modelos calcula static1 (misma regla de terminal y sustituto material en jaque de fase 15), y búsqueda nativa 250/500 ms. 14.292 decisiones programadas sobre las mismas raíces; no reajustar. Pérdida WDL, cp, top1, mates omitidos, coincidencia con control, diferencias pareadas agrupadas por jugador y por fase material. Estimar además equivalencia descriptiva con la escala FIDE de la muestra (sin extrapolar). No medir tiempo humano mediante velocidad del motor. Comparación descriptiva porque raíces ya usadas en fases 16/17.
+
+## Reproducibilidad
+Usar artefactos de fases 9, 16 y 17 por ID y SHA, comprobar identidad de binarios, replay de aperturas y resultados, smoke de decisiones y partidas. Publicación separada de decisión y torneo, conservar resultados crudos 90 días. Sin nuevas descargas externas. 
