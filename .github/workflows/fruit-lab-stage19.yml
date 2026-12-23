@@ -1,0 +1,164 @@
+name: Fruit-FX fase 19 - Búsqueda humana SLS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage19.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage19
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage18-ready
+          path: work/ready
+          run-id: 51364125525
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage16-complete
+          path: work/source16
+          run-id: 51209688091
+          github-token: ${{ github.token }}
+      - run: python scripts/fruitfx/stage19.py prepare --run-id '${{ github.run_id }}'
+      - run: |
+          python scripts/fruitfx/stage19.py selftest
+          python scripts/fruitfx/stage19.py decision --smoke --out work/smoke --run-id '${{ github.run_id }}'
+          python scripts/fruitfx/stage19.py match --smoke --out work/smoke --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage19-ready
+          path: work/ready/
+          retention-days: 90
+  decision:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage19-ready, path: work/ready}
+      - run: chmod +x work/ready/bin/*
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage19-decision-${{ matrix.shard }}', path: work/stage19}
+      - run: python scripts/fruitfx/stage19.py decision --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage19-decision-${{ matrix.shard }}
+          path: work/stage19/decision-*.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 90
+  tournament:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        pair: [line4_legacy4,guard4_legacy4,adaptive6_legacy4,guard4_native4,adaptive6_native4,guard4_native2]
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage19-ready, path: work/ready}
+      - run: chmod +x work/ready/bin/*
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage19-match-${{ matrix.pair }}-${{ matrix.shard }}', path: work/stage19}
+      - run: python scripts/fruitfx/stage19.py match --pair '${{ matrix.pair }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage19-match-${{ matrix.pair }}-${{ matrix.shard }}
+          path: work/stage19/match-*.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 90
+  publish-decision:
+    needs: decision
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage19-ready, path: work/ready}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage19-decision-*', path: work/stage19, merge-multiple: true}
+      - run: python scripts/fruitfx/stage19.py merge-decision --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage19-decision-complete
+          path: |
+            work/stage19/decisions-raw.json
+            assets/lmm/chess/fruit-lab-data/stage19/decision.json
+          retention-days: 90
+      - run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage19/decision.json
+          git commit -m 'Fruit-FX stage 19: publish SLS decision and calculation costs'
+          git pull --rebase origin main
+          git push origin HEAD:main
+  publish-tournament:
+    needs: [tournament,publish-decision]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage19-ready, path: work/ready}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage19-match-*', path: work/stage19, merge-multiple: true}
+      - run: python scripts/fruitfx/stage19.py merge-match --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage19-tournament-complete
+          path: |
+            work/stage19/tournament-raw.json
+            assets/lmm/chess/fruit-lab-data/stage19/tournament.json
+          retention-days: 90
+      - run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage19/tournament.json
+          git commit -m 'Fruit-FX stage 19: publish selective-search tournament'
+          git pull --rebase origin main
+          git push origin HEAD:main
