@@ -1,0 +1,135 @@
+name: Fruit-FX fase 17 - Ablación factorial Single Local
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fruit-lab-stage17.yml','scripts/fruitfx/stage17.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fruitfx-stage17
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage9-build
+          path: work/base
+          run-id: 50971107665
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage16-plan
+          path: work/fide
+          run-id: 51209688091
+          github-token: ${{ github.token }}
+      - run: tar -xzf work/base/sources.tar.gz -C work/base single_local
+      - run: python scripts/fruitfx/stage17.py build --jobs 4 --run-id '${{ github.run_id }}'
+      - name: Pesos y verificación real de todas las variantes
+        run: python scripts/fruitfx/stage17.py weights --run-id '${{ github.run_id }}'
+      - name: Smoke de partidas
+        run: |
+          python scripts/fruitfx/stage17.py match --candidate material --smoke --out work/smoke --run-id '${{ github.run_id }}'
+          python scripts/fruitfx/stage17.py match --candidate pst_n__pst_q --smoke --out work/smoke --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage17-build
+          path: |
+            work/stage17-build/
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage17-weights
+          path: |
+            assets/lmm/chess/fruit-lab-data/stage17/weights.json
+            work/stage17/weights-raw.json
+            work/smoke/
+          retention-days: 90
+  publish-weights:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: stage17-weights, path: work/weights}
+      - name: Publicar pesos verificados
+        run: |
+          mkdir -p assets/lmm/chess/fruit-lab-data/stage17
+          cp work/weights/assets/lmm/chess/fruit-lab-data/stage17/weights.json assets/lmm/chess/fruit-lab-data/stage17/
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage17/weights.json
+          git commit -m 'Fruit-FX stage 17: publish verified component weights'
+          git pull --rebase origin main
+          git push origin HEAD:main
+  match:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        candidate: ["material", "pst", "pawns", "activity", "king", "passer", "patterns", "pst_p", "pst_n", "pst_q", "material__pst", "material__pawns", "material__activity", "material__king", "material__passer", "material__patterns", "material__pst_p", "material__pst_n", "material__pst_q", "pst__pawns", "pst__activity", "pst__king", "pst__passer", "pst__patterns", "pawns__activity", "pawns__king", "pawns__passer", "pawns__patterns", "pawns__pst_p", "pawns__pst_n", "pawns__pst_q", "activity__king", "activity__passer", "activity__patterns", "activity__pst_p", "activity__pst_n", "activity__pst_q", "king__passer", "king__patterns", "king__pst_p", "king__pst_n", "king__pst_q", "passer__patterns", "passer__pst_p", "passer__pst_n", "passer__pst_q", "patterns__pst_p", "patterns__pst_n", "patterns__pst_q", "pst_p__pst_n", "pst_p__pst_q", "pst_n__pst_q"]
+        shard: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage17-build, path: work/stage17-build}
+      - run: chmod +x work/stage17-build/bin/*
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with: {name: 'stage17-match-${{ matrix.candidate }}-${{ matrix.shard }}', path: work/stage17}
+      - run: python scripts/fruitfx/stage17.py match --candidate '${{ matrix.candidate }}' --shard '${{ matrix.shard }}' --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage17-match-${{ matrix.candidate }}-${{ matrix.shard }}
+          path: work/stage17/match-*.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 90
+  publish:
+    needs: [match,publish-weights]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install python-chess==1.999
+      - uses: actions/download-artifact@v4
+        with: {name: stage17-build, path: work/stage17-build}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'stage17-match-*', path: work/stage17, merge-multiple: true}
+      - run: python scripts/fruitfx/stage17.py merge --run-id '${{ github.run_id }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage17-tournament-complete
+          path: |
+            work/stage17/tournament-raw.json
+            assets/lmm/chess/fruit-lab-data/stage17/tournament.json
+          retention-days: 90
+      - run: |
+          git config user.name 'Fruit-FX research automation'
+          git config user.email 'actions@users.noreply.github.com'
+          git add assets/lmm/chess/fruit-lab-data/stage17/tournament.json
+          git commit -m 'Fruit-FX stage 17: publish verified 52-arm omission tournament'
+          git pull --rebase origin main
+          git push origin HEAD:main
