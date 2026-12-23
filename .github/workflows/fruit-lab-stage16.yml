@@ -27,19 +27,31 @@ jobs:
           path: work/previous
           run-id: 51182577159
           github-token: ${{ github.token }}
-      - name: Descargar fuentes históricas fijadas por SHA
+      - name: Restaurar plan congelado y verificar SHA e integridad
         run: |
-          mkdir -p work/inputs
-          for f in olym26 olymw26 reykop25 cheurind25; do
-            curl -fL --retry 3 --max-time 180 "https://theweekinchess.com/assets/files/pgn/$f.pgn" -o "work/inputs/$f.pgn"
-          done
-          for m in sep26 apr25 mar25; do
-            curl -fL --retry 3 --max-time 180 "https://ratings.fide.com/download/standard_${m}frl.zip" -o "work/inputs/$m.zip"
-            unzip -t "work/inputs/$m.zip"
-          done
-      - run: |
+          python - <<'PY'
+          import base64, gzip, hashlib, pathlib, sys
+          sys.path.insert(0, 'scripts/fruitfx')
+          import stage16 as s
+          root=pathlib.Path('scripts/fruitfx/data/stage16')
+          raw=gzip.decompress(base64.b64decode(''.join((root/f'plan-{i}.b64').read_text().strip() for i in range(4)),validate=True))
+          expected='b9c031987ebfd109f2fc7b27546abacbb98699e479070b50a268ed32978193f5'
+          assert hashlib.sha256(raw).hexdigest()==expected
+          out=pathlib.Path('work/stage16-plan.json')
+          out.write_bytes(raw)
+          p=s.read(out)
+          prior=pathlib.Path('work/previous/fide-plan.json')
+          assert s.digest(prior)==s.PRIOR_SHA==p['previousPlanSHA256']
+          assert p['schema']=='matefx-fide-stage16-plan-v1' and p['sourceSHA256']==s.SOURCES and p['arms']==list(s.ARMS) and p['referenceDepth']==s.DEPTH
+          rows=p['rows']
+          old={s.key(r['fen']) for r in s.read(prior)['rows']}
+          assert len(rows)==3116==len({r['id'] for r in rows})==len({s.key(r['fen']) for r in rows})
+          assert not old & {s.key(r['fen']) for r in rows}
+          assert all(s.split(r[k]['id'])==r['split'] for r in rows for k in ('player','opponent'))
+          for r in rows:s.replay(r)
+          print('VERIFIED EXACT FROZEN PLAN',len(rows),'positions',len({r['game'] for r in rows}),'games',expected)
+          PY
           python scripts/fruitfx/stage16.py selftest
-          python scripts/fruitfx/stage16.py plan
       - uses: actions/upload-artifact@v4
         with:
           name: stage16-plan
